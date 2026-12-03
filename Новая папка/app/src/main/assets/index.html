@@ -1,0 +1,3402 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AirCargo Analytics — Дашборд грузовых перевозок</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    if (typeof XLSX === 'undefined') {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    /* Плавный кастомный скроллбар */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.7); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.9); }
+    select, input { color-scheme: dark; }
+
+    /* Табличные моноширинные цифры для плавного 60fps пересчета без скачков ширины */
+    .num-tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Фоновое атмосферное свечение (GPU-ускоренное) */
+    body {
+      background-color: #060b16;
+      overflow-x: hidden;
+    }
+
+    @keyframes bgOrbFloat1 {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      33% { transform: translate3d(6vw, 4vh, 0) scale(1.08); }
+      66% { transform: translate3d(-4vw, 7vh, 0) scale(0.95); }
+    }
+    @keyframes bgOrbFloat2 {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      33% { transform: translate3d(-7vw, 5vh, 0) scale(1.1); }
+      66% { transform: translate3d(4vw, -4vh, 0) scale(0.94); }
+    }
+    @keyframes bgOrbFloat3 {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      50% { transform: translate3d(5vw, -6vh, 0) scale(1.12); }
+    }
+    @keyframes bgGridPulse {
+      0%, 100% { opacity: 0.22; }
+      50% { opacity: 0.38; }
+    }
+
+    .bg-orb-1 {
+      animation: bgOrbFloat1 22s ease-in-out infinite;
+      will-change: transform;
+    }
+    .bg-orb-2 {
+      animation: bgOrbFloat2 27s ease-in-out infinite;
+      will-change: transform;
+    }
+    .bg-orb-3 {
+      animation: bgOrbFloat3 24s ease-in-out infinite;
+      will-change: transform;
+    }
+    .bg-grid-layer {
+      background-image:
+        linear-gradient(to right, rgba(30, 41, 59, 0.35) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(30, 41, 59, 0.35) 1px, transparent 1px);
+      background-size: 48px 48px;
+      animation: bgGridPulse 9s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bg-orb-1, .bg-orb-2, .bg-orb-3, .bg-grid-layer {
+        animation: none !important;
+      }
+    }
+
+    /* Адаптация под смартфоны: предотвращение авто-зума iOS и плавный скролл таблиц */
+    @media (max-width: 639px) {
+      input[type="text"], input[type="number"], select {
+        font-size: 16px !important;
+      }
+      .glass-card {
+        backdrop-filter: blur(16px) saturate(165%);
+        -webkit-backdrop-filter: blur(16px) saturate(165%);
+      }
+    }
+    .touch-scroll-x {
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* Liquid Glass (матовое преломляющее стекло со спекулярными бликами) */
+    .glass-card {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.085) 0%,
+        rgba(15, 23, 42, 0.44) 48%,
+        rgba(8, 14, 28, 0.62) 100%
+      );
+      backdrop-filter: blur(22px) saturate(185%) brightness(1.06);
+      -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.06);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow:
+        0 14px 36px -12px rgba(0, 0, 0, 0.68),
+        inset 0 1px 1px 0 rgba(255, 255, 255, 0.26),
+        inset 0 -1px 1px 0 rgba(56, 189, 248, 0.12);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                  border-color 0.3s ease,
+                  box-shadow 0.3s ease,
+                  background 0.3s ease;
+      will-change: transform;
+    }
+
+    /* Внутренний жидкий блик, реагирующий на курсор */
+    .glass-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+      background: radial-gradient(
+        420px circle at var(--mx, 50%) var(--my, 0%),
+        rgba(255, 255, 255, 0.11),
+        rgba(56, 189, 248, 0.04) 40%,
+        transparent 70%
+      );
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      z-index: 0;
+    }
+
+    .glass-card:hover::before {
+      opacity: 1;
+    }
+
+    .glass-card > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .kpi-card:hover {
+      transform: translateY(-3px) scale(1.012);
+      border-color: rgba(125, 211, 252, 0.42);
+      box-shadow:
+        0 20px 42px -12px rgba(6, 182, 212, 0.26),
+        inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.36),
+        inset 0 -1px 1px 0 rgba(56, 189, 248, 0.22);
+    }
+
+    .liquid-glass-header {
+      background: linear-gradient(
+        180deg,
+        rgba(15, 23, 42, 0.56) 0%,
+        rgba(8, 13, 26, 0.72) 100%
+      );
+      backdrop-filter: blur(26px) saturate(190%);
+      -webkit-backdrop-filter: blur(26px) saturate(190%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        0 12px 32px -10px rgba(0, 0, 0, 0.65),
+        inset 0 -1px 0 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .liquid-glass-popover {
+      background: linear-gradient(
+        145deg,
+        rgba(24, 34, 58, 0.78) 0%,
+        rgba(10, 16, 32, 0.88) 100%
+      );
+      backdrop-filter: blur(28px) saturate(200%);
+      -webkit-backdrop-filter: blur(28px) saturate(200%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow:
+        0 24px 48px -12px rgba(0, 0, 0, 0.8),
+        inset 0 1px 1px 0 rgba(255, 255, 255, 0.24);
+    }
+
+    /* =========================================================
+       SAMSUNG ONE UI / GALAXY 120HZ MOTION & EDGE LIGHTING
+       ========================================================= */
+    @keyframes oneUiRippleAnim {
+      0% {
+        transform: translate3d(-50%, -50%, 0) scale(0.15);
+        opacity: 0.55;
+      }
+      100% {
+        transform: translate3d(-50%, -50%, 0) scale(2.8);
+        opacity: 0;
+      }
+    }
+
+    .one-ui-ripple {
+      position: absolute;
+      width: 140px;
+      height: 140px;
+      border-radius: 9999px;
+      pointer-events: none;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.42) 0%, rgba(129, 140, 248, 0.18) 45%, transparent 72%);
+      animation: oneUiRippleAnim 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      z-index: 2;
+      will-change: transform, opacity;
+    }
+
+    /* Эластичный One UI отклик при нажатии на карточки */
+    .glass-card:active, [data-route-card]:active {
+      transform: scale(0.976) !important;
+      transition: transform 0.14s cubic-bezier(0.22, 1.25, 0.36, 1) !important;
+    }
+
+    /* Galaxy Edge Lighting (свечение по периметру экрана AMOLED) */
+    @keyframes galaxyEdgePulse {
+      0% {
+        opacity: 0;
+        box-shadow: inset 0 0 0 2px rgba(34, 211, 238, 0), inset 0 0 28px rgba(34, 211, 238, 0);
+      }
+      22% {
+        opacity: 1;
+        box-shadow:
+          inset 0 0 0 2.5px rgba(34, 211, 238, 0.85),
+          inset 0 0 42px rgba(56, 189, 248, 0.45),
+          inset 0 0 90px rgba(99, 102, 241, 0.25);
+      }
+      65% {
+        opacity: 0.75;
+        box-shadow:
+          inset 0 0 0 2px rgba(16, 185, 129, 0.7),
+          inset 0 0 36px rgba(16, 185, 129, 0.3);
+      }
+      100% {
+        opacity: 0;
+        box-shadow: inset 0 0 0 2px rgba(34, 211, 238, 0), inset 0 0 28px rgba(34, 211, 238, 0);
+      }
+    }
+
+    #galaxyEdgeLight.edge-active {
+      animation: galaxyEdgePulse 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Плавный One UI spring для кнопок и карточек */
+    .btn-spring {
+      transition: transform 0.24s cubic-bezier(0.22, 1.25, 0.36, 1), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    /* Каскадное появление элементов на 60 FPS (только transform + opacity) */
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 14px, 0);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+      }
+    }
+
+    .animate-enter {
+      opacity: 0;
+      animation: fadeSlideUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .delay-1 { animation-delay: 0.04s; }
+    .delay-2 { animation-delay: 0.08s; }
+    .delay-3 { animation-delay: 0.12s; }
+    .delay-4 { animation-delay: 0.16s; }
+    .delay-5 { animation-delay: 0.20s; }
+    .delay-6 { animation-delay: 0.24s; }
+    .delay-7 { animation-delay: 0.28s; }
+    .delay-8 { animation-delay: 0.32s; }
+
+    /* Анимация выпадающих поповеров */
+    @keyframes popoverIn {
+      from {
+        opacity: 0;
+        transform: translate3d(0, -6px, 0) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+
+    .popover-animate {
+      animation: popoverIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      transform-origin: top left;
+    }
+
+    /* Анимация модального окна */
+    @keyframes modalBackdropIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes modalBoxIn {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 16px, 0) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+    .modal-backdrop-anim {
+      animation: modalBackdropIn 0.22s ease-out forwards;
+    }
+    .modal-box-anim {
+      animation: modalBoxIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Тактильный отклик кнопок */
+    .btn-spring {
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .btn-spring:hover {
+      transform: translateY(-1px);
+    }
+    .btn-spring:active {
+      transform: translateY(0) scale(0.97);
+    }
+
+    /* Плавный прогресс-бар через scaleX (60 FPS без reflow) */
+    .progress-fill {
+      transform-origin: left center;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    /* =========================================================
+       ЗАГРУЗОЧНЫЙ ЭКРАН ОПЕРАЦИОННОЙ СИСТЕМЫ (60 FPS)
+       ========================================================= */
+    @keyframes osPulseRing {
+      0%, 100% { transform: scale(1); opacity: 0.45; }
+      50% { transform: scale(1.16); opacity: 0.1; }
+    }
+    @keyframes enterBtnReveal {
+      0% {
+        opacity: 0;
+        transform: translate3d(0, 14px, 0) scale(0.92);
+      }
+      100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+    @keyframes enterBtnGlow {
+      0%, 100% { box-shadow: 0 0 24px rgba(6, 182, 212, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+      50% { box-shadow: 0 0 38px rgba(34, 211, 238, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+    }
+    .os-pulse-ring {
+      animation: osPulseRing 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    #osEnterBtn.btn-ready {
+      display: inline-flex;
+      animation: enterBtnReveal 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards,
+                 enterBtnGlow 2.4s ease-in-out 0.48s infinite;
+    }
+    #osBootScreen {
+      transition: opacity 0.68s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.68s cubic-bezier(0.16, 1, 0.3, 1),
+                  filter 0.68s cubic-bezier(0.16, 1, 0.3, 1),
+                  visibility 0.68s;
+      will-change: opacity, transform, filter;
+    }
+    #osBootScreen.boot-done {
+      opacity: 0;
+      transform: scale(1.07);
+      filter: blur(12px);
+      visibility: hidden;
+      pointer-events: none;
+    }
+    #appWorkspaceWrap {
+      transition: opacity 0.72s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: opacity, transform;
+    }
+    #appWorkspaceWrap.workspace-locked {
+      opacity: 0;
+      transform: scale(0.975) translate3d(0, 10px, 0);
+    }
+    #appWorkspaceWrap.workspace-unlocked {
+      opacity: 1;
+      transform: scale(1) translate3d(0, 0, 0);
+    }
+
+    /* =========================================================
+       HERO VIEW TRANSITION API (320ms, приглушённый root)
+       ========================================================= */
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation-duration: 240ms;
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    ::view-transition-group(*) {
+      animation-duration: 320ms;
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-group(*),
+      ::view-transition-old(*),
+      ::view-transition-new(*) {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+  <!-- GALAXY EDGE LIGHTING (AMOLED ПЕРИМЕТР) -->
+  <div id="galaxyEdgeLight" class="fixed inset-0 z-[95] pointer-events-none rounded-none sm:rounded-lg" aria-hidden="true"></div>
+
+  <!-- ЗАГРУЗОЧНЫЙ ЭКРАН ОПЕРАЦИОННОЙ СИСТЕМЫ (OS BOOT) -->
+  <div id="osBootScreen" class="fixed inset-0 z-[100] bg-[#040811] flex flex-col items-center justify-center p-6 select-none overflow-hidden">
+    <!-- Фоновая сетка и свечение -->
+    <div class="absolute inset-0 pointer-events-none opacity-35"
+      style="background-image: radial-gradient(circle at 50% 42%, rgba(6, 182, 212, 0.22), transparent 55%), linear-gradient(to right, rgba(30, 41, 59, 0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(30, 41, 59, 0.35) 1px, transparent 1px); background-size: 100% 100%, 36px 36px, 36px 36px;">
+    </div>
+
+    <div class="relative z-10 w-full max-w-sm flex flex-col items-center text-center">
+      <!-- Центральный логотип с пульсирующим контуром -->
+      <div class="relative mb-6 flex items-center justify-center">
+        <div class="os-pulse-ring absolute w-24 h-24 rounded-3xl border border-cyan-400/50 bg-cyan-500/10"></div>
+        <div class="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-400 via-cyan-500 to-blue-600 flex items-center justify-center shadow-2xl shadow-cyan-500/40 ring-1 ring-white/25">
+          <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Название системы -->
+      <div class="flex items-center gap-2 mb-1">
+        <span class="text-xl font-extrabold tracking-tight text-white">AirCargo</span>
+        <span class="text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">OS 4.2</span>
+      </div>
+      <p class="text-xs text-slate-400 mb-6">Aviation Cargo &amp; Capacity Intelligence System</p>
+
+      <!-- Прогресс-бар загрузки ОС -->
+      <div class="w-full bg-slate-900/90 border border-slate-800 rounded-full h-2 p-0.5 overflow-hidden shadow-inner mb-3">
+        <div id="osBootProgressBar" class="h-full w-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 origin-left" style="transform: scaleX(0.02); transition: transform 0.18s ease-out;"></div>
+      </div>
+
+      <!-- Строка статуса инициализации модулей -->
+      <div class="w-full flex items-center justify-between text-[11px] font-mono">
+        <span id="osBootStatusText" class="text-cyan-300/90 truncate">Инициализация ядра системы...</span>
+        <span id="osBootPercent" class="num-tabular text-slate-400 font-semibold ml-2">0%</span>
+      </div>
+
+      <!-- Мини-терминал системных проверок -->
+      <div class="w-full mt-5 bg-slate-950/80 border border-slate-800/90 rounded-xl p-3 text-left font-mono text-[10px] text-slate-400 space-y-1">
+        <div id="bootLog1" class="flex items-center justify-between">
+          <span>[SYS] Загрузка справочников Capacity ВС</span>
+          <span class="text-slate-600">WAIT</span>
+        </div>
+        <div id="bootLog2" class="flex items-center justify-between">
+          <span>[XLS] Подготовка парсера таблиц SheetJS</span>
+          <span class="text-slate-600">WAIT</span>
+        </div>
+        <div id="bootLog3" class="flex items-center justify-between">
+          <span>[GPU] Инициализация графиков и Hero UI</span>
+          <span class="text-slate-600">WAIT</span>
+        </div>
+      </div>
+
+      <!-- Кнопка входа в систему (появляется после 100% загрузки) -->
+      <div class="mt-6 h-12 flex items-center justify-center">
+        <button type="button" id="osEnterBtn" onclick="enterAirCargoOS()"
+          class="hidden btn-spring items-center gap-2.5 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold tracking-wide ring-1 ring-white/30 cursor-pointer">
+          <span>Войти в систему</span>
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- АНИМИРОВАННЫЙ АВИАЦИОННЫЙ ФОН (GPU + CANVAS) -->
+  <div id="animatedBgLayer" class="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none" aria-hidden="true">
+    <div class="bg-orb-1 absolute -top-28 -left-24 w-[46vw] h-[46vw] max-w-[680px] max-h-[680px] rounded-full bg-cyan-500/15 blur-[110px]"></div>
+    <div class="bg-orb-2 absolute top-[12%] -right-28 w-[42vw] h-[42vw] max-w-[620px] max-h-[620px] rounded-full bg-indigo-500/15 blur-[120px]"></div>
+    <div class="bg-orb-3 absolute -bottom-32 left-[28%] w-[44vw] h-[44vw] max-w-[640px] max-h-[640px] rounded-full bg-emerald-500/10 blur-[120px]"></div>
+    <div class="bg-grid-layer absolute inset-0"></div>
+    <canvas id="bgFlightCanvas" class="absolute inset-0 w-full h-full opacity-80"></canvas>
+  </div>
+
+  <div id="appWorkspaceWrap" class="relative z-10 workspace-locked">
+  <!-- ЗАКРЕПЛЕННАЯ ВЕРХНЯЯ ПАНЕЛЬ (КНОПКИ + ФИЛЬТРЫ) -->
+  <header class="sm:sticky sm:top-0 z-40 liquid-glass-header">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 space-y-2.5">
+      
+      <!-- Строка 1: Название + Статус файла + 4 отдельные кнопки -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="relative w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/20">
+            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h1 class="text-sm sm:text-base font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-100 to-cyan-200 bg-clip-text text-transparent">
+                AirCargo Analytics
+              </h1>
+              <span id="fileBadge" class="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full bg-slate-900/90 text-slate-400 border border-slate-800 font-medium transition-colors duration-300 max-w-[200px] sm:max-w-none">
+                <span id="fileStatusDot" class="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0"></span>
+                <span id="fileBadgeText" class="truncate">Файл не загружен</span>
+                <button type="button" id="clearSavedFileBtn" onclick="clearSavedExcelFromStorage()" title="Удалить сохранённый файл"
+                  class="hidden ml-0.5 text-slate-400 hover:text-rose-300 font-bold leading-none cursor-pointer shrink-0">✕</button>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Кнопки действий (адаптивная сетка на смартфоне) -->
+        <div class="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+          <button type="button" onclick="downloadTemplate()"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+            <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+            </svg>
+            Скачать шаблон
+          </button>
+
+          <button type="button" onclick="linkLocalFile()" id="linkLocalBtn" title="Привязать Excel-файл с диска для быстрого обновления в 1 клик"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+            </svg>
+            <span id="linkLocalBtnLabel">Привязать файл</span>
+          </button>
+
+          <button type="button" onclick="refreshLinkedFile()" id="refreshLinkedBtn" title="Перечитать привязанный файл с диска"
+            class="hidden inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+          </button>
+
+          <label id="dropZoneBtn"
+            class="col-span-2 sm:col-span-1 justify-center btn-spring inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md shadow-cyan-500/20 ring-1 ring-white/15 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            </svg>
+            <span>Загрузить Excel</span>
+            <input id="excelInput" type="file" accept=".xlsx,.xls,.csv,.tsv" class="hidden" onchange="handleFileUpload(event)" />
+          </label>
+
+          <button type="button" onclick="toggleCapacityModal()"
+            class="btn-spring inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 border border-slate-700/80 hover:border-amber-500/40 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+            Настройка Capacity ВС
+          </button>
+
+          <button type="button" onclick="exportReport()"
+            class="btn-spring inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 hover:border-emerald-400/50 cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            Экспорт отчёта
+          </button>
+        </div>
+      </div>
+
+      <!-- Мобильный переключатель фильтров -->
+      <div class="sm:hidden pt-1 border-t border-slate-800/70">
+        <button type="button" onclick="toggleMobileFilters()"
+          class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/70 border border-white/10 text-xs font-semibold text-slate-200 cursor-pointer">
+          <span class="flex items-center gap-2">
+            <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+            </svg>
+            <span>Фильтры и поиск</span>
+            <span id="mobileFilterCountBadge" class="hidden px-1.5 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30">0</span>
+          </span>
+          <svg id="mobileFilterChevron" class="w-4 h-4 text-slate-400 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Строка 2: Компактные фильтры выборки -->
+      <div id="filtersGridContainer" class="hidden sm:grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-1.5 pt-1.5 sm:pt-1 border-t border-slate-800/80">
+        <!-- Глобальный быстрый поиск по коду IATA / маршруту -->
+        <div class="relative col-span-2 sm:col-span-2 lg:col-span-1">
+          <svg class="w-3.5 h-3.5 text-cyan-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
+          </svg>
+          <input type="text" id="globalSearchInput" oninput="onGlobalSearchInput()" placeholder="Поиск (DXB, ICN)..."
+            class="w-full bg-slate-900/95 border border-cyan-500/40 focus:border-cyan-400 text-slate-100 placeholder-slate-400 text-xs rounded-lg pl-8 pr-6 py-1.5 focus:outline-none transition" />
+          <button type="button" id="clearGlobalSearchBtn" onclick="clearGlobalSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-[11px] cursor-pointer">✕</button>
+        </div>
+
+        <!-- Мультиселект: Год -->
+        <div class="relative" id="yearDropdownWrap">
+          <button type="button" id="yearDropdownBtn" onclick="toggleMultiDropdown('yearPopover', event)"
+            class="w-full flex items-center justify-between bg-slate-900/90 border border-slate-700/80 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 hover:border-slate-600 focus:outline-none focus:border-cyan-500 transition cursor-pointer">
+            <span id="yearDropdownLabel" class="truncate">Год: Все</span>
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
+          <div id="yearPopover" onclick="event.stopPropagation()"
+            class="hidden popover-animate absolute left-0 mt-1.5 w-[min(12rem,calc(100vw-2rem))] liquid-glass-popover rounded-2xl z-50 p-2">
+            <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-800 text-[11px]">
+              <button type="button" onclick="selectAllYears()" class="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">Выбрать все</button>
+              <button type="button" onclick="clearSelectedYears()" class="text-slate-400 hover:text-rose-300 cursor-pointer">Сбросить</button>
+            </div>
+            <div id="yearCheckboxesList" class="max-h-48 overflow-y-auto space-y-1"></div>
+          </div>
+        </div>
+
+        <!-- Мультиселект: Месяц -->
+        <div class="relative" id="monthDropdownWrap">
+          <button type="button" id="monthDropdownBtn" onclick="toggleMultiDropdown('monthPopover', event)"
+            class="w-full flex items-center justify-between bg-slate-900/90 border border-slate-700/80 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 hover:border-slate-600 focus:outline-none focus:border-cyan-500 transition cursor-pointer">
+            <span id="monthDropdownLabel" class="truncate">Месяц: Все</span>
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
+          <div id="monthPopover" onclick="event.stopPropagation()"
+            class="hidden popover-animate absolute left-0 mt-1.5 w-[min(16rem,calc(100vw-2rem))] liquid-glass-popover rounded-2xl z-50 p-2.5">
+            <div class="flex items-center justify-between pb-1.5 mb-2 border-b border-slate-800 text-[11px]">
+              <span class="text-slate-400 font-medium">Кварталы и выбор:</span>
+              <button type="button" onclick="clearSelectedMonths()" class="text-rose-400 hover:text-rose-300 font-medium cursor-pointer">Сбросить</button>
+            </div>
+            <div class="grid grid-cols-4 gap-1 mb-2">
+              <button type="button" onclick="selectQuarter([1,2,3])" class="py-1 text-[11px] font-medium rounded-md bg-slate-800 hover:bg-cyan-600/30 hover:text-cyan-300 text-slate-300 border border-slate-700 transition cursor-pointer">I кв.</button>
+              <button type="button" onclick="selectQuarter([4,5,6])" class="py-1 text-[11px] font-medium rounded-md bg-slate-800 hover:bg-cyan-600/30 hover:text-cyan-300 text-slate-300 border border-slate-700 transition cursor-pointer">II кв.</button>
+              <button type="button" onclick="selectQuarter([7,8,9])" class="py-1 text-[11px] font-medium rounded-md bg-slate-800 hover:bg-cyan-600/30 hover:text-cyan-300 text-slate-300 border border-slate-700 transition cursor-pointer">III кв.</button>
+              <button type="button" onclick="selectQuarter([10,11,12])" class="py-1 text-[11px] font-medium rounded-md bg-slate-800 hover:bg-cyan-600/30 hover:text-cyan-300 text-slate-300 border border-slate-700 transition cursor-pointer">IV кв.</button>
+            </div>
+            <div id="monthCheckboxesList" class="grid grid-cols-2 gap-1 max-h-56 overflow-y-auto"></div>
+          </div>
+        </div>
+
+        <select id="filterRouteType" onchange="applyFilters()" class="bg-slate-900/90 border border-slate-700/80 hover:border-slate-600 text-slate-200 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-cyan-500 transition cursor-pointer">
+          <option value="ALL">Маршрут: Все типы</option>
+          <option value="DIRECT">Прямой (XXX - XXX)</option>
+          <option value="MULTI">Сложный (XXX - XXX - XXX)</option>
+        </select>
+
+        <!-- Мультиселект: Тип ВС -->
+        <div class="relative" id="aircraftDropdownWrap">
+          <button type="button" id="aircraftDropdownBtn" onclick="toggleMultiDropdown('aircraftPopover', event)"
+            class="w-full flex items-center justify-between bg-slate-900/90 border border-slate-700/80 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 hover:border-slate-600 focus:outline-none focus:border-cyan-500 transition cursor-pointer">
+            <span id="aircraftDropdownLabel" class="truncate">Тип ВС: Все</span>
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
+          <div id="aircraftPopover" onclick="event.stopPropagation()"
+            class="hidden popover-animate absolute right-0 sm:left-0 mt-1.5 w-[min(13rem,calc(100vw-2rem))] liquid-glass-popover rounded-2xl z-50 p-2">
+            <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-800 text-[11px]">
+              <button type="button" onclick="selectAllAircrafts()" class="text-cyan-400 hover:text-cyan-300 font-medium cursor-pointer">Выбрать все</button>
+              <button type="button" onclick="clearSelectedAircrafts()" class="text-slate-400 hover:text-rose-300 cursor-pointer">Сбросить</button>
+            </div>
+            <div id="aircraftCheckboxesList" class="max-h-48 overflow-y-auto space-y-1"></div>
+          </div>
+        </div>
+
+        <select id="filterCompare" onchange="applyFilters()" class="bg-slate-800/90 border border-slate-700 text-cyan-300 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-cyan-500">
+          <option value="NONE">Сравнение: Выкл</option>
+          <option value="YOY">YoY (Год к году)</option>
+          <option value="MOM">MoM (К пред. периоду)</option>
+        </select>
+
+        <button type="button" onclick="resetFilters()" class="bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 text-xs font-medium rounded-lg px-2 py-1.5 transition cursor-pointer">
+          Сбросить фильтры
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- УВЕДОМЛЕНИЯ / ОШИБКИ -->
+  <div id="alertBox" class="hidden max-w-[1600px] mx-auto px-3 sm:px-5 mt-3"></div>
+
+  <!-- ОСНОВНОЙ КОНТЕНТ (ЭКРАН ДАШБОРДА) -->
+  <main id="dashboardView" class="max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-4">
+
+    <!-- 6 KPI КАРТОЧЕК -->
+    <section class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div class="glass-card kpi-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Рейсов (шт)</span>
+          <span id="deltaFlights" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded"></span>
+        </div>
+        <div id="kpiFlights" class="text-xl sm:text-2xl font-bold text-white mt-1 tabular-nums">0</div>
+        <div id="kpiRowsCount" class="text-[11px] text-slate-500 mt-0.5">0 строк в выборке</div>
+      </div>
+
+      <div class="glass-card kpi-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Груз (т)</span>
+          <span id="deltaCargo" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded"></span>
+        </div>
+        <div id="kpiCargo" class="text-xl sm:text-2xl font-bold text-cyan-400 mt-1 tabular-nums">0.00</div>
+        <div id="kpiTotalWeight" class="text-[11px] text-slate-500 mt-0.5">Всего с почтой: 0.00 т</div>
+      </div>
+
+      <div class="glass-card kpi-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Почта (т)</span>
+          <span id="deltaMail" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded"></span>
+        </div>
+        <div id="kpiMail" class="text-xl sm:text-2xl font-bold text-indigo-400 mt-1 tabular-nums">0.00</div>
+        <div id="kpiMailShare" class="text-[11px] text-slate-500 mt-0.5">Доля в весе: 0.0%</div>
+      </div>
+
+      <div class="glass-card kpi-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Capacity (т)</span>
+          <span id="deltaCapacity" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded"></span>
+        </div>
+        <div id="kpiCapacity" class="text-xl sm:text-2xl font-bold text-amber-400 mt-1 tabular-nums">0.00</div>
+        <div id="kpiCapacityKg" class="text-[11px] text-slate-500 mt-0.5">0 кг емкости</div>
+      </div>
+
+      <div class="glass-card kpi-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Load Factor (LF)</span>
+          <span id="deltaLF" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded"></span>
+        </div>
+        <div id="kpiLF" class="text-xl sm:text-2xl font-bold text-emerald-400 mt-1 tabular-nums">0.0%</div>
+        <div class="w-full bg-slate-800 h-1.5 rounded-full mt-2 overflow-hidden">
+          <div id="kpiLFBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="glass-card kpi-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Доход ($)</span>
+          <span id="deltaRevenue" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded"></span>
+        </div>
+        <div id="kpiRevenue" class="text-xl sm:text-2xl font-bold text-white mt-1 tabular-nums">$0</div>
+        <div id="kpiYield" class="text-[11px] text-emerald-400/90 mt-0.5">Yield: $0.00 / кг</div>
+      </div>
+    </section>
+
+    <!-- ТОП / АНТИ-ТОП НАПРАВЛЕНИЙ + ГРАФИКИ -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      
+      <!-- БЛОК: ТОП / АНТИ-ТОП НАПРАВЛЕНИЙ С ВЫБОРОМ МЕТРИКИ -->
+      <div class="xl:col-span-5 glass-card rounded-2xl p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 id="topRoutesTitle" class="text-sm font-bold text-white">Топ направлений</h2>
+              <div class="inline-flex rounded-md bg-slate-950 p-0.5 border border-slate-800 text-[11px]">
+                <button type="button" id="orderTopBtn" onclick="setTopOrder('desc')" class="px-2 py-0.5 rounded font-semibold bg-cyan-600 text-white transition cursor-pointer">Топ</button>
+                <button type="button" id="orderBottomBtn" onclick="setTopOrder('asc')" class="px-2 py-0.5 rounded font-semibold text-slate-400 hover:text-white transition cursor-pointer">Анти-топ</button>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">Клик по карточке открывает детали маршрута (Hero)</p>
+          </div>
+          <select id="topLimitSelect" onchange="renderTopRoutes()" class="bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-md px-2 py-1 focus:outline-none focus:border-cyan-500">
+            <option value="5">5 шт</option>
+            <option value="10">10 шт</option>
+            <option value="15">15 шт</option>
+            <option value="20">20 шт</option>
+            <option value="ALL" selected>Весь список</option>
+          </select>
+        </div>
+
+        <!-- Быстрый поиск по карточкам направлений -->
+        <div class="relative mb-2.5">
+          <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
+          </svg>
+          <input type="text" id="topRouteSearchInput" oninput="onTopRouteSearchInput()" placeholder="Быстрый поиск направления (код IATA)..."
+            class="w-full bg-slate-950/90 border border-slate-800 focus:border-cyan-500 text-xs text-slate-200 placeholder-slate-500 rounded-lg pl-8 pr-7 py-1.5 focus:outline-none transition" />
+          <button type="button" id="clearTopRouteSearchBtn" onclick="clearTopRouteSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-[11px] cursor-pointer">✕</button>
+        </div>
+
+        <!-- Переключатель метрик топа -->
+        <div class="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 mb-3">
+          <button type="button" onclick="setTopMetric('cargo')" id="tab-cargo" class="top-tab py-1.5 px-2 text-xs font-semibold rounded-md transition cursor-pointer bg-cyan-600 text-white">
+            Груз (т)
+          </button>
+          <button type="button" onclick="setTopMetric('lf')" id="tab-lf" class="top-tab py-1.5 px-2 text-xs font-semibold rounded-md transition cursor-pointer text-slate-400 hover:text-white">
+            LF (%)
+          </button>
+          <button type="button" onclick="setTopMetric('revenue')" id="tab-revenue" class="top-tab py-1.5 px-2 text-xs font-semibold rounded-md transition cursor-pointer text-slate-400 hover:text-white">
+            Доход ($)
+          </button>
+          <button type="button" onclick="setTopMetric('mail')" id="tab-mail" class="top-tab py-1.5 px-2 text-xs font-semibold rounded-md transition cursor-pointer text-slate-400 hover:text-white">
+            Почта (т)
+          </button>
+        </div>
+
+        <!-- Список рейтинга -->
+        <div id="topRoutesList" class="space-y-2 overflow-y-auto max-h-[340px] pr-1 flex-1"></div>
+      </div>
+
+      <!-- ГРАФИКИ -->
+      <div class="xl:col-span-7 grid grid-cols-1 gap-4">
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <h2 class="text-sm font-bold text-white">Загрузка (Груз + Почта) vs Capacity по месяцам (т)</h2>
+              <p class="text-[11px] text-slate-400">Помесячная динамика для выбранного направления</p>
+            </div>
+            <select id="loadChartRouteSelect" onchange="renderCharts()"
+              class="bg-slate-800 border border-slate-700 text-xs text-cyan-300 font-medium rounded-lg px-2.5 py-1 focus:outline-none focus:border-cyan-500 max-w-[220px]">
+              <option value="ALL">Направление: Все (из фильтра)</option>
+            </select>
+          </div>
+          <div class="h-[180px]">
+            <canvas id="loadChart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-white">Доход ($) и доходная ставка Yield ($/кг)</h2>
+            <span class="text-[11px] text-slate-400">Топ-12 по доходу</span>
+          </div>
+          <div class="h-[180px]">
+            <canvas id="revenueChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- СЕЗОННОСТЬ ПО МЕСЯЦАМ + ЭФФЕКТИВНОСТЬ ФЛОТА -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <!-- График динамики по месяцам -->
+      <div class="xl:col-span-7 glass-card rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <h2 class="text-sm font-bold text-white">Динамика по месяцам (Янв → Дек)</h2>
+            <p class="text-[11px] text-slate-400">Общий тоннаж (Груз + Почта) и Доход ($) по месяцам выборки</p>
+          </div>
+        </div>
+        <div class="h-[200px]">
+          <canvas id="seasonalityChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Сводка по типам ВС (Флот) -->
+      <div class="xl:col-span-5 glass-card rounded-2xl p-4 flex flex-col">
+        <div class="flex items-center justify-between mb-2.5">
+          <div>
+            <h2 class="text-sm font-bold text-white">Эффективность по типам ВС</h2>
+            <p class="text-[11px] text-slate-400">Рейсы, загрузка LF и доход на 1 рейс ($/рейс)</p>
+          </div>
+        </div>
+        <div id="fleetStatsList" class="space-y-2 flex-1 overflow-y-auto max-h-[200px] pr-1"></div>
+      </div>
+    </section>
+
+    <!-- ДЕТАЛИЗИРОВАННАЯ ТАБЛИЦА -->
+    <section class="glass-card animate-enter delay-8 rounded-2xl overflow-hidden">
+      <div class="px-4 py-3.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-900/40">
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 class="text-sm font-bold text-white">Сводная детализация по выбранному периоду (Total)</h2>
+          <span id="tableSummaryBadge" class="text-xs text-slate-400 bg-slate-950/70 px-2.5 py-0.5 rounded-full border border-slate-800">Показано 0 из 0</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Быстрый поиск по таблице -->
+          <div class="relative">
+            <svg class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
+            </svg>
+            <input type="text" id="tableSearchInput" oninput="onTableSearchInput()" placeholder="Поиск по коду / ВС..."
+              class="bg-slate-900 border border-slate-700/80 focus:border-cyan-500 text-xs text-slate-200 placeholder-slate-500 rounded-lg pl-8 pr-6 py-1.5 sm:py-1 w-full sm:w-52 focus:outline-none transition" />
+            <button type="button" id="clearTableSearchBtn" onclick="clearTableSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-[11px] cursor-pointer">✕</button>
+          </div>
+
+          <label class="text-xs text-slate-400">Строк:</label>
+          <select id="pageSizeSelect" onchange="changePageSize()" class="bg-slate-900 border border-slate-700/80 text-xs text-slate-200 rounded-lg px-2.5 py-1 focus:outline-none cursor-pointer">
+            <option value="50">50</option>
+            <option value="100" selected>100</option>
+            <option value="250">250</option>
+            <option value="ALL">Все строки (без лимита)</option>
+          </select>
+
+          <div id="paginationControls" class="flex items-center gap-1">
+            <button type="button" onclick="prevPage()" class="btn-spring px-2.5 py-1 text-xs bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-lg text-slate-300 cursor-pointer">←</button>
+            <span id="pageIndicator" class="num-tabular text-xs text-slate-300 px-2 font-medium">1 / 1</span>
+            <button type="button" onclick="nextPage()" class="btn-spring px-2.5 py-1 text-xs bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-lg text-slate-300 cursor-pointer">→</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto touch-scroll-x max-h-[560px]">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-950/95 text-slate-400 uppercase text-[11px] tracking-wider sticky top-0 z-10 border-b border-slate-800">
+            <tr>
+              <th class="py-3 px-3.5 cursor-pointer hover:text-cyan-300 transition-colors sticky left-0 bg-slate-950/95 z-20" onclick="sortBy('route')">Направление ↕</th>
+              <th class="py-3 px-3.5 cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('aircraft')">Тип ВС ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('flights')">Рейсов ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('cargo')">Груз (т) ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('mail')">Почта (т) ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('capacityKg')">Capacity (кг) ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('lf')">LF (%) ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('revenue')">Доход ($) ↕</th>
+              <th class="py-3 px-3.5 text-right cursor-pointer hover:text-cyan-300 transition-colors" onclick="sortBy('yield')">Yield ($/кг) ↕</th>
+            </tr>
+          </thead>
+          <tbody id="dataTableBody" class="num-tabular divide-y divide-slate-800/60 text-slate-200"></tbody>
+          <tfoot id="dataTableFoot" class="num-tabular bg-slate-950/95 font-bold text-slate-100 border-t-2 border-slate-700/90 sticky bottom-0 backdrop-blur-md"></tfoot>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ЭКРАН ДЕТАЛЕЙ МАРШРУТА (HERO TARGET) -->
+  <section id="routeDetailView" class="hidden max-w-[1600px] mx-auto px-3 sm:px-5 py-4 space-y-4" aria-label="Детали направления">
+    <div class="glass-card rounded-2xl overflow-hidden">
+      <!-- Верхняя панель навигации с видимой кнопкой Назад -->
+      <div class="px-4 py-3 border-b border-slate-800/80 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3">
+        <button type="button" id="backFromDetailBtn" onclick="closeRouteDetails()"
+          class="btn-spring inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-400 cursor-pointer">
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+          </svg>
+          <span>Назад к дашборду</span>
+        </button>
+
+        <div class="flex items-center gap-2 text-xs text-slate-400">
+          <span id="detailPeriodLabel" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">Весь период</span>
+          <span class="hidden sm:inline text-slate-500">ESC для возврата</span>
+        </div>
+      </div>
+
+      <!-- Большая Hero-обложка маршрута -->
+      <div id="detailHeroCover"
+        class="relative w-full min-h-[168px] sm:h-52 p-4 sm:p-7 flex flex-col justify-between gap-3 overflow-hidden bg-gradient-to-br from-cyan-950 via-slate-900 to-blue-950 border-b border-slate-800/80">
+        <!-- Декоративная сетка и траектория полёта -->
+        <div class="absolute inset-0 opacity-20 pointer-events-none"
+          style="background-image: radial-gradient(circle at 80% 30%, rgba(34,211,238,0.45), transparent 55%), linear-gradient(to right, rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.12) 1px, transparent 1px); background-size: 100% 100%, 28px 28px, 28px 28px;">
+        </div>
+
+        <div class="relative z-10 flex items-center justify-between">
+          <span id="detailRouteTypeBadge" class="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">
+            Прямой рейс
+          </span>
+          <span id="detailFlightsBadge" class="num-tabular text-xs font-bold px-3 py-1 rounded-full bg-slate-950/70 text-slate-200 border border-slate-700/80">
+            0 рейсов
+          </span>
+        </div>
+
+        <div class="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <div id="detailAirportNames" class="text-xs text-cyan-300/90 font-medium mb-1">Аналитика направления</div>
+            <h2 id="detailRouteTitle" class="text-2xl sm:text-4xl font-extrabold tracking-tight text-white drop-shadow">
+              TAS → DXB
+            </h2>
+          </div>
+          <div id="detailHeroRevenue" class="num-tabular text-xl sm:text-3xl font-extrabold text-emerald-400">
+            $0
+          </div>
+        </div>
+      </div>
+
+      <!-- Содержимое деталей маршрута -->
+      <div id="detailBodyContent" class="p-4 sm:p-6 space-y-5 transition-opacity duration-200">
+        <!-- 6 KPI-карточек маршрута -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400 uppercase">Рейсов</div>
+            <div id="detKpiFlights" class="num-tabular text-lg font-bold text-white mt-0.5">0</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400 uppercase">Груз (т)</div>
+            <div id="detKpiCargo" class="num-tabular text-lg font-bold text-cyan-400 mt-0.5">0.00</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400 uppercase">Почта (т)</div>
+            <div id="detKpiMail" class="num-tabular text-lg font-bold text-indigo-400 mt-0.5">0.00</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400 uppercase">Capacity (кг)</div>
+            <div id="detKpiCap" class="num-tabular text-lg font-bold text-amber-400 mt-0.5">0</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400 uppercase">Load Factor</div>
+            <div id="detKpiLf" class="num-tabular text-lg font-bold text-emerald-400 mt-0.5">0.0%</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400 uppercase">Yield ($/кг)</div>
+            <div id="detKpiYield" class="num-tabular text-lg font-bold text-purple-300 mt-0.5">$0.00</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-7 bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Динамика маршрута по месяцам</h3>
+            <div class="h-[220px]">
+              <canvas id="detailRouteChart"></canvas>
+            </div>
+          </div>
+          <div class="lg:col-span-5 bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Типы ВС на направлении</h3>
+            <div id="detailAircraftBreakdown" class="space-y-2 max-h-[220px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- МОДАЛЬНОЕ ОКНО: НАСТРОЙКА CAPACITY ВС (ФИКСИРОВАННЫЕ 5 ТИПОВ) -->
+  <div id="capacityModal" onclick="if(event.target===this) toggleCapacityModal()" class="hidden modal-backdrop-anim fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="modal-box-anim liquid-glass-popover rounded-2xl max-w-md w-full p-5">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div>
+          <h3 class="text-base font-bold text-white">Настройка Capacity ВС (кг / рейс)</h3>
+          <p class="text-xs text-slate-400 mt-0.5">Постоянный парк воздушных судов</p>
+        </div>
+        <button type="button" onclick="toggleCapacityModal()" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">✕</button>
+      </div>
+
+      <div id="capacityInputsList" class="py-4 space-y-2.5"></div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-800 gap-2">
+        <button type="button" onclick="resetCapacityDefaults()" class="btn-spring px-3 py-2 text-xs font-medium rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">
+          Сбросить к стандарту
+        </button>
+        <button type="button" onclick="saveCapacitySettings()" class="btn-spring px-4 py-2 text-xs font-semibold rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md shadow-cyan-500/20 cursor-pointer">
+          Сохранить и пересчитать
+        </button>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. КОНФИГУРАЦИЯ ПОСТОЯННЫХ CAPACITY ВС
+    // =========================================================
+    const DEFAULT_CAPACITIES = {
+      'A330': 8500,
+      'A320': 500,
+      'A321': 1500,
+      'B767': 6800,
+      'B787': 8500
+    };
+
+    const FIXED_AIRCRAFT_ORDER = ['A330', 'A320', 'A321', 'B767', 'B787'];
+
+    let aircraftCapacities = loadCapacities();
+
+    function loadCapacities() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('aircargo_fixed_capacities_v1'));
+        if (saved && typeof saved === 'object') {
+          const merged = { ...DEFAULT_CAPACITIES };
+          FIXED_AIRCRAFT_ORDER.forEach(ac => {
+            if (saved[ac] !== undefined && !isNaN(Number(saved[ac])) && Number(saved[ac]) >= 0) {
+              merged[ac] = Number(saved[ac]);
+            }
+          });
+          return merged;
+        }
+      } catch (e) {}
+      return { ...DEFAULT_CAPACITIES };
+    }
+
+    function normalizeAircraft(raw) {
+      if (!raw) return 'НЕ УКАЗАН';
+      let s = String(raw).toUpperCase().trim()
+        .replace(/А/g, 'A')
+        .replace(/В/g, 'B')
+        .replace(/[\s\-_]/g, '');
+      if (s.includes('330')) return 'A330';
+      if (s.includes('320')) return 'A320';
+      if (s.includes('321')) return 'A321';
+      if (s.includes('767')) return 'B767';
+      if (s.includes('787')) return 'B787';
+      return String(raw).trim().toUpperCase();
+    }
+
+    // =========================================================
+    // 2. ГЛОБАЛЬНОЕ СОСТОЯНИЕ
+    // =========================================================
+    const MONTHS_RU = [
+      '', 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+      'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+    ];
+
+    const MONTHS_SHORT = [
+      '', 'Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн',
+      'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'
+    ];
+
+    let rawRecords = [];
+    let enrichedRecords = [];
+    let filteredRecords = [];
+    let baselineRecords = [];
+    let aggregatedTableRecords = [];
+    let selectedYears = new Set();     // Пусто = Все годы
+    let selectedMonths = new Set();    // Пусто = Все месяцы
+    let selectedAircrafts = new Set(); // Пусто = Все типы ВС
+    let currentTopMetric = 'cargo';    // cargo | lf | revenue | mail
+    let currentTopOrder = 'desc';      // desc (Топ) | asc (Анти-топ)
+    let sortState = { key: 'revenue', dir: 'desc' };
+    let currentPage = 1;
+    let pageSize = 100;
+    let globalSearchQuery = '';
+    let tableSearchQuery = '';
+    let topRouteSearchQuery = '';
+    let loadChartInstance = null;
+    let revenueChartInstance = null;
+    let seasonalityChartInstance = null;
+    let detailRouteChartInstance = null;
+    let linkedFileHandle = null;
+    let activeDetailRoute = null;
+    let savedDashboardScrollY = 0;
+    let savedTopListScrollTop = 0;
+    let isViewTransitionBusy = false;
+
+    // =========================================================
+    // 3. ПАРСИНГ МАРШРУТОВ И ЦВЕТОВЫЕ СХЕМЫ ОБЛОЖЕК
+    // =========================================================
+    function parseRouteEndpoints(routeStr) {
+      const parts = String(routeStr || '')
+        .toUpperCase()
+        .split(/[-–—>\/]+/)
+        .map(p => p.trim())
+        .filter(Boolean);
+
+      const from = parts[0] || '';
+      let to = '';
+      if (parts.length === 2) {
+        to = parts[1];
+      } else if (parts.length >= 3) {
+        to = (parts[parts.length - 1] === from) ? parts[1] : parts[parts.length - 1];
+      }
+
+      return {
+        parts,
+        from,
+        to,
+        isMulti: parts.length >= 3
+      };
+    }
+
+    function getRouteSlug(routeStr) {
+      return String(routeStr || 'route')
+        .toLowerCase()
+        .replace(/[^a-z0-9а-яё]+/gi, '-')
+        .replace(/^-+|-+$/g, '') || 'route';
+    }
+
+    const HERO_GRADIENTS = [
+      'from-cyan-950 via-slate-900 to-blue-950',
+      'from-indigo-950 via-slate-900 to-cyan-950',
+      'from-emerald-950 via-slate-900 to-teal-950',
+      'from-blue-950 via-slate-900 to-indigo-950',
+      'from-sky-950 via-slate-900 to-cyan-950',
+      'from-violet-950 via-slate-900 to-slate-950'
+    ];
+
+    function getRouteGradient(routeStr) {
+      let hash = 0;
+      const s = String(routeStr || '');
+      for (let i = 0; i < s.length; i++) {
+        hash = ((hash << 5) - hash) + s.charCodeAt(i);
+        hash |= 0;
+      }
+      return HERO_GRADIENTS[Math.abs(hash) % HERO_GRADIENTS.length];
+    }
+
+    function formatRouteArrows(routeStr) {
+      const info = parseRouteEndpoints(routeStr);
+      return info.parts.length ? info.parts.join(' → ') : routeStr;
+    }
+
+    // =========================================================
+    // 4. ОБОГАЩЕНИЕ ЗАПИСЕЙ РАСЧЕТАМИ
+    // =========================================================
+    function recalculateAll() {
+      enrichedRecords = rawRecords.map(r => {
+        const ac = normalizeAircraft(r.aircraft);
+        const capPerFlight = aircraftCapacities[ac] || 0;
+        const flights = Number(r.flights) || 0;
+        const cargo = Number(r.cargo) || 0;
+        const mail = Number(r.mail) || 0;
+        const revenue = Number(r.revenue) || 0;
+
+        const totalWeightKg = (cargo + mail) * 1000;
+        const capacityKg = capPerFlight * flights;
+        const lf = capacityKg > 0 ? (totalWeightKg / capacityKg) * 100 : 0;
+        const yieldVal = totalWeightKg > 0 ? revenue / totalWeightKg : 0;
+        const routeInfo = parseRouteEndpoints(r.route);
+
+        return {
+          ...r,
+          aircraft: ac,
+          flights,
+          cargo,
+          mail,
+          revenue,
+          totalWeightKg,
+          capacityKg,
+          lf,
+          yield: yieldVal,
+          monthName: MONTHS_RU[r.monthIdx] || String(r.monthRaw || ''),
+          from: routeInfo.from,
+          to: routeInfo.to,
+          parts: routeInfo.parts,
+          isMulti: routeInfo.isMulti
+        };
+      });
+
+      populateFilterDropdowns();
+      applyFilters();
+      if (activeDetailRoute) {
+        renderRouteDetailContent(activeDetailRoute);
+      }
+    }
+
+    // =========================================================
+    // 5. МУЛЬТИСЕЛЕКТЫ (ГОД / МЕСЯЦ / ТИП ВС) И ФИЛЬТРАЦИЯ
+    // =========================================================
+    function toggleMultiDropdown(popoverId, event) {
+      if (event) event.stopPropagation();
+      const target = document.getElementById(popoverId);
+      const isHidden = target.classList.contains('hidden');
+      closeAllPopovers();
+      if (isHidden) {
+        target.classList.remove('hidden');
+      }
+    }
+
+    function closeAllPopovers() {
+      ['yearPopover', 'monthPopover', 'aircraftPopover'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+    }
+
+    document.addEventListener('click', () => closeAllPopovers());
+
+    function populateFilterDropdowns() {
+      const years = [...new Set(enrichedRecords.map(r => r.year).filter(Boolean))].sort((a, b) => b - a);
+      const availableMonths = new Set(enrichedRecords.map(r => r.monthIdx).filter(m => m >= 1 && m <= 12));
+      const routes = [...new Set(enrichedRecords.map(r => r.route).filter(Boolean))].sort();
+      const aircrafts = [...new Set([
+        ...FIXED_AIRCRAFT_ORDER,
+        ...enrichedRecords.map(r => r.aircraft).filter(Boolean)
+      ])];
+
+      // Очистка устаревших выбранных значений
+      selectedYears.forEach(y => { if (!years.includes(y)) selectedYears.delete(y); });
+      selectedAircrafts.forEach(ac => { if (!aircrafts.includes(ac)) selectedAircrafts.delete(ac); });
+
+      // Рендер чекбоксов Года
+      const yearList = document.getElementById('yearCheckboxesList');
+      if (!years.length) {
+        yearList.innerHTML = `<div class="text-[11px] text-slate-500 py-2 text-center">Нет данных о годах</div>`;
+      } else {
+        yearList.innerHTML = years.map(y => `
+          <label class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-800 cursor-pointer text-xs text-slate-200">
+            <input type="checkbox" value="${y}" ${selectedYears.has(y) ? 'checked' : ''} onchange="onYearCheckboxChange(this)"
+              class="rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-0" />
+            <span>${y} год</span>
+          </label>
+        `).join('');
+      }
+      updateYearDropdownLabel();
+
+      // Рендер чекбоксов Месяца
+      const monthList = document.getElementById('monthCheckboxesList');
+      monthList.innerHTML = Array.from({ length: 12 }, (_, idx) => {
+        const m = idx + 1;
+        const hasData = availableMonths.has(m);
+        return `
+          <label class="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-slate-800 cursor-pointer text-xs ${hasData ? 'text-slate-200' : 'text-slate-500'}">
+            <span class="flex items-center gap-1.5">
+              <input type="checkbox" value="${m}" ${selectedMonths.has(m) ? 'checked' : ''} onchange="onMonthCheckboxChange(this)"
+                class="rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-0" />
+              <span>${MONTHS_SHORT[m]}</span>
+            </span>
+            ${hasData ? '<span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>' : ''}
+          </label>
+        `;
+      }).join('');
+      updateMonthDropdownLabel();
+
+      // Рендер чекбоксов Типа ВС
+      const acList = document.getElementById('aircraftCheckboxesList');
+      acList.innerHTML = aircrafts.map(ac => {
+        const cap = aircraftCapacities[ac];
+        return `
+          <label class="flex items-center justify-between px-2 py-1 rounded-lg hover:bg-slate-800 cursor-pointer text-xs text-slate-200">
+            <span class="flex items-center gap-2">
+              <input type="checkbox" value="${escapeHtml(ac)}" ${selectedAircrafts.has(ac) ? 'checked' : ''} onchange="onAircraftCheckboxChange(this)"
+                class="rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-0" />
+              <span class="font-semibold">${escapeHtml(ac)}</span>
+            </span>
+            ${cap ? `<span class="text-[10px] text-slate-500">${fmtInt(cap)} кг</span>` : ''}
+          </label>
+        `;
+      }).join('');
+      updateAircraftDropdownLabel();
+
+      fillSelect('loadChartRouteSelect', routes.map(rt => ({ val: rt, label: rt })), 'Направление: Все (из фильтра)');
+    }
+
+    function onYearCheckboxChange(cb) {
+      const y = Number(cb.value);
+      if (cb.checked) selectedYears.add(y);
+      else selectedYears.delete(y);
+      updateYearDropdownLabel();
+      applyFilters();
+    }
+
+    function selectAllYears() {
+      document.querySelectorAll('#yearCheckboxesList input[type="checkbox"]').forEach(cb => {
+        cb.checked = true;
+        selectedYears.add(Number(cb.value));
+      });
+      updateYearDropdownLabel();
+      applyFilters();
+    }
+
+    function clearSelectedYears() {
+      selectedYears.clear();
+      document.querySelectorAll('#yearCheckboxesList input[type="checkbox"]').forEach(cb => cb.checked = false);
+      updateYearDropdownLabel();
+      applyFilters();
+    }
+
+    function updateYearDropdownLabel() {
+      const lbl = document.getElementById('yearDropdownLabel');
+      if (!selectedYears.size) {
+        lbl.textContent = 'Год: Все';
+        lbl.classList.remove('text-cyan-300', 'font-semibold');
+      } else {
+        const arr = [...selectedYears].sort((a, b) => a - b);
+        lbl.textContent = `Год: ${arr.join(', ')}`;
+        lbl.classList.add('text-cyan-300', 'font-semibold');
+      }
+    }
+
+    function onMonthCheckboxChange(cb) {
+      const m = Number(cb.value);
+      if (cb.checked) selectedMonths.add(m);
+      else selectedMonths.delete(m);
+      updateMonthDropdownLabel();
+      applyFilters();
+    }
+
+    function selectQuarter(monthsArr) {
+      selectedMonths = new Set(monthsArr);
+      document.querySelectorAll('#monthCheckboxesList input[type="checkbox"]').forEach(cb => {
+        cb.checked = selectedMonths.has(Number(cb.value));
+      });
+      updateMonthDropdownLabel();
+      applyFilters();
+    }
+
+    function clearSelectedMonths() {
+      selectedMonths.clear();
+      document.querySelectorAll('#monthCheckboxesList input[type="checkbox"]').forEach(cb => cb.checked = false);
+      updateMonthDropdownLabel();
+      applyFilters();
+    }
+
+    function updateMonthDropdownLabel() {
+      const lbl = document.getElementById('monthDropdownLabel');
+      if (!selectedMonths.size) {
+        lbl.textContent = 'Месяц: Все';
+        lbl.classList.remove('text-cyan-300', 'font-semibold');
+      } else {
+        const arr = [...selectedMonths].sort((a, b) => a - b).map(m => MONTHS_SHORT[m]);
+        lbl.textContent = arr.length <= 3 ? `Месяц: ${arr.join(', ')}` : `Месяцев: ${arr.length}`;
+        lbl.classList.add('text-cyan-300', 'font-semibold');
+      }
+    }
+
+    function onAircraftCheckboxChange(cb) {
+      const ac = cb.value;
+      if (cb.checked) selectedAircrafts.add(ac);
+      else selectedAircrafts.delete(ac);
+      updateAircraftDropdownLabel();
+      applyFilters();
+    }
+
+    function selectAllAircrafts() {
+      document.querySelectorAll('#aircraftCheckboxesList input[type="checkbox"]').forEach(cb => {
+        cb.checked = true;
+        selectedAircrafts.add(cb.value);
+      });
+      updateAircraftDropdownLabel();
+      applyFilters();
+    }
+
+    function clearSelectedAircrafts() {
+      selectedAircrafts.clear();
+      document.querySelectorAll('#aircraftCheckboxesList input[type="checkbox"]').forEach(cb => cb.checked = false);
+      updateAircraftDropdownLabel();
+      applyFilters();
+    }
+
+    function updateAircraftDropdownLabel() {
+      const lbl = document.getElementById('aircraftDropdownLabel');
+      if (!selectedAircrafts.size) {
+        lbl.textContent = 'Тип ВС: Все';
+        lbl.classList.remove('text-cyan-300', 'font-semibold');
+      } else {
+        const arr = [...selectedAircrafts];
+        lbl.textContent = arr.length <= 2 ? `ВС: ${arr.join(', ')}` : `ВС: ${arr.length} выбр.`;
+        lbl.classList.add('text-cyan-300', 'font-semibold');
+      }
+    }
+
+    function fillSelect(id, options, defaultLabel) {
+      const el = document.getElementById(id);
+      const prev = el.value;
+      el.innerHTML = `<option value="ALL">${defaultLabel}</option>` +
+        options.map(o => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.label)}</option>`).join('');
+      if ([...el.options].some(o => o.value === prev)) {
+        el.value = prev;
+      }
+    }
+
+    function matchesNonTimeFilters(r) {
+      const fRouteType = document.getElementById('filterRouteType').value;
+
+      if (globalSearchQuery) {
+        const q = globalSearchQuery;
+        const matchRoute = r.route.includes(q);
+        const matchAc = r.aircraft.includes(q);
+        if (!matchRoute && !matchAc) return false;
+      }
+      if (fRouteType === 'DIRECT' && r.isMulti) return false;
+      if (fRouteType === 'MULTI' && !r.isMulti) return false;
+      if (selectedAircrafts.size > 0 && !selectedAircrafts.has(r.aircraft)) return false;
+      return true;
+    }
+
+    function onGlobalSearchInput() {
+      const inp = document.getElementById('globalSearchInput');
+      globalSearchQuery = (inp?.value || '').trim().toUpperCase();
+      const clearBtn = document.getElementById('clearGlobalSearchBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !globalSearchQuery);
+      applyFilters();
+    }
+
+    function clearGlobalSearch() {
+      const inp = document.getElementById('globalSearchInput');
+      if (inp) inp.value = '';
+      globalSearchQuery = '';
+      const clearBtn = document.getElementById('clearGlobalSearchBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      applyFilters();
+    }
+
+    function computeBaselineRecords(compareMode) {
+      if (compareMode === 'NONE' || !enrichedRecords.length) return [];
+
+      const allYears = [...new Set(enrichedRecords.map(r => r.year).filter(Boolean))].sort((a, b) => a - b);
+      const activeYears = selectedYears.size > 0 ? [...selectedYears] : allYears;
+      if (!activeYears.length) return [];
+
+      if (compareMode === 'YOY') {
+        const prevYears = new Set(activeYears.map(y => y - 1));
+        return enrichedRecords.filter(r => {
+          if (!matchesNonTimeFilters(r)) return false;
+          if (!prevYears.has(r.year)) return false;
+          if (selectedMonths.size > 0 && !selectedMonths.has(r.monthIdx)) return false;
+          return true;
+        });
+      }
+
+      if (compareMode === 'MOM') {
+        const activeMonths = selectedMonths.size > 0
+          ? [...selectedMonths].sort((a, b) => a - b)
+          : [...new Set(enrichedRecords.filter(r => activeYears.includes(r.year)).map(r => r.monthIdx).filter(m => m >= 1 && m <= 12))].sort((a, b) => a - b);
+
+        if (!activeMonths.length) return [];
+        const span = activeMonths.length;
+        const minMonth = activeMonths[0];
+
+        const targetYearMonths = new Set();
+        activeYears.forEach(y => {
+          for (let i = 1; i <= span; i++) {
+            let pm = minMonth - i;
+            let py = y;
+            while (pm <= 0) {
+              pm += 12;
+              py -= 1;
+            }
+            targetYearMonths.add(`${py}-${pm}`);
+          }
+        });
+
+        return enrichedRecords.filter(r => {
+          if (!matchesNonTimeFilters(r)) return false;
+          return targetYearMonths.has(`${r.year}-${r.monthIdx}`);
+        });
+      }
+
+      return [];
+    }
+
+    function applyFilters() {
+      const compareMode = document.getElementById('filterCompare').value;
+
+      filteredRecords = enrichedRecords.filter(r => {
+        if (selectedYears.size > 0 && !selectedYears.has(r.year)) return false;
+        if (selectedMonths.size > 0 && !selectedMonths.has(r.monthIdx)) return false;
+        return matchesNonTimeFilters(r);
+      });
+
+      baselineRecords = computeBaselineRecords(compareMode);
+
+      currentPage = 1;
+      buildAggregatedTable();
+      sortRecords();
+      renderKPIs();
+      renderTopRoutes();
+      renderCharts();
+      renderFleetStats();
+      renderTable();
+      updateMobileFilterBadge();
+    }
+
+    function resetFilters() {
+      selectedYears.clear();
+      selectedMonths.clear();
+      selectedAircrafts.clear();
+      document.querySelectorAll('#yearCheckboxesList input[type="checkbox"], #monthCheckboxesList input[type="checkbox"], #aircraftCheckboxesList input[type="checkbox"]')
+        .forEach(cb => cb.checked = false);
+      updateYearDropdownLabel();
+      updateMonthDropdownLabel();
+      updateAircraftDropdownLabel();
+      document.getElementById('filterRouteType').value = 'ALL';
+      document.getElementById('filterCompare').value = 'NONE';
+      const chartRouteSel = document.getElementById('loadChartRouteSelect');
+      if (chartRouteSel) chartRouteSel.value = 'ALL';
+      clearGlobalSearch();
+      clearTableSearch();
+      clearTopRouteSearch();
+      applyFilters();
+    }
+
+    // =========================================================
+    // 6. KPI КАРТОЧКИ + СРАВНЕНИЕ (YOY / MOM)
+    // =========================================================
+    function renderDeltaBadge(elId, curr, prev, isPP = false) {
+      const el = document.getElementById(elId);
+      const compareMode = document.getElementById('filterCompare').value;
+      if (compareMode === 'NONE' || !baselineRecords.length) {
+        el.classList.add('hidden');
+        return;
+      }
+
+      el.classList.remove('hidden', 'bg-emerald-500/15', 'text-emerald-300', 'bg-rose-500/15', 'text-rose-300', 'bg-slate-800', 'text-slate-400');
+
+      if (isPP) {
+        const diff = curr - prev;
+        if (Math.abs(diff) < 0.05) {
+          el.textContent = '0.0 п.п.';
+          el.classList.add('bg-slate-800', 'text-slate-400');
+        } else if (diff > 0) {
+          el.textContent = `+${fmtDec(diff, 1)} п.п.`;
+          el.classList.add('bg-emerald-500/15', 'text-emerald-300');
+        } else {
+          el.textContent = `${fmtDec(diff, 1)} п.п.`;
+          el.classList.add('bg-rose-500/15', 'text-rose-300');
+        }
+        return;
+      }
+
+      if (prev <= 0) {
+        el.textContent = curr > 0 ? '+100%' : '0%';
+        el.classList.add(curr > 0 ? 'bg-emerald-500/15' : 'bg-slate-800', curr > 0 ? 'text-emerald-300' : 'text-slate-400');
+        return;
+      }
+
+      const pct = ((curr - prev) / prev) * 100;
+      if (Math.abs(pct) < 0.05) {
+        el.textContent = '0.0%';
+        el.classList.add('bg-slate-800', 'text-slate-400');
+      } else if (pct > 0) {
+        el.textContent = `+${fmtDec(pct, 1)}%`;
+        el.classList.add('bg-emerald-500/15', 'text-emerald-300');
+      } else {
+        el.textContent = `${fmtDec(pct, 1)}%`;
+        el.classList.add('bg-rose-500/15', 'text-rose-300');
+      }
+    }
+
+    function renderKPIs() {
+      let flights = 0, cargo = 0, mail = 0, capKg = 0, rev = 0;
+      filteredRecords.forEach(r => {
+        flights += r.flights;
+        cargo += r.cargo;
+        mail += r.mail;
+        capKg += r.capacityKg;
+        rev += r.revenue;
+      });
+
+      let bFlights = 0, bCargo = 0, bMail = 0, bCapKg = 0, bRev = 0;
+      baselineRecords.forEach(r => {
+        bFlights += r.flights;
+        bCargo += r.cargo;
+        bMail += r.mail;
+        bCapKg += r.capacityKg;
+        bRev += r.revenue;
+      });
+
+      const totalWeightT = cargo + mail;
+      const totalWeightKg = totalWeightT * 1000;
+      const capT = capKg / 1000;
+      const lf = capKg > 0 ? (totalWeightKg / capKg) * 100 : 0;
+      const yieldAvg = totalWeightKg > 0 ? rev / totalWeightKg : 0;
+      const mailShare = totalWeightT > 0 ? (mail / totalWeightT) * 100 : 0;
+
+      const bTotalWeightKg = (bCargo + bMail) * 1000;
+      const bLf = bCapKg > 0 ? (bTotalWeightKg / bCapKg) * 100 : 0;
+
+      document.getElementById('kpiFlights').textContent = fmtInt(flights);
+      document.getElementById('kpiRowsCount').textContent = `${fmtInt(filteredRecords.length)} строк в выборке`;
+      document.getElementById('kpiCargo').textContent = fmtDec(cargo, 2);
+      document.getElementById('kpiTotalWeight').textContent = `Всего с почтой: ${fmtDec(totalWeightT, 2)} т`;
+      document.getElementById('kpiMail').textContent = fmtDec(mail, 2);
+      document.getElementById('kpiMailShare').textContent = `Доля в весе: ${fmtDec(mailShare, 1)}%`;
+      document.getElementById('kpiCapacity').textContent = fmtDec(capT, 2);
+      document.getElementById('kpiCapacityKg').textContent = `${fmtInt(capKg)} кг емкости`;
+      document.getElementById('kpiLF').textContent = `${fmtDec(lf, 1)}%`;
+      document.getElementById('kpiLFBar').style.width = `${Math.min(lf, 100)}%`;
+      document.getElementById('kpiRevenue').textContent = `$${fmtInt(Math.round(rev))}`;
+      document.getElementById('kpiYield').textContent = `Yield: $${fmtDec(yieldAvg, 2)} / кг`;
+
+      renderDeltaBadge('deltaFlights', flights, bFlights, false);
+      renderDeltaBadge('deltaCargo', cargo, bCargo, false);
+      renderDeltaBadge('deltaMail', mail, bMail, false);
+      renderDeltaBadge('deltaCapacity', capT, bCapKg / 1000, false);
+      renderDeltaBadge('deltaLF', lf, bLf, true);
+      renderDeltaBadge('deltaRevenue', rev, bRev, false);
+    }
+
+    // =========================================================
+    // 7. ТОП / АНТИ-ТОП НАПРАВЛЕНИЙ + HERO ПЕРЕХОД
+    // =========================================================
+    function setTopOrder(order) {
+      currentTopOrder = order;
+      const topBtn = document.getElementById('orderTopBtn');
+      const botBtn = document.getElementById('orderBottomBtn');
+      const titleEl = document.getElementById('topRoutesTitle');
+
+      if (order === 'desc') {
+        topBtn.className = 'px-2 py-0.5 rounded font-semibold bg-cyan-600 text-white transition cursor-pointer';
+        botBtn.className = 'px-2 py-0.5 rounded font-semibold text-slate-400 hover:text-white transition cursor-pointer';
+        titleEl.textContent = 'Топ направлений';
+      } else {
+        botBtn.className = 'px-2 py-0.5 rounded font-semibold bg-rose-600 text-white transition cursor-pointer';
+        topBtn.className = 'px-2 py-0.5 rounded font-semibold text-slate-400 hover:text-white transition cursor-pointer';
+        titleEl.textContent = 'Анти-топ направлений';
+      }
+      renderTopRoutes();
+    }
+
+    function setTopMetric(metric) {
+      currentTopMetric = metric;
+      document.querySelectorAll('.top-tab').forEach(btn => {
+        btn.classList.remove('bg-cyan-600', 'text-white');
+        btn.classList.add('text-slate-400');
+      });
+      const activeBtn = document.getElementById(`tab-${metric}`);
+      activeBtn.classList.add('bg-cyan-600', 'text-white');
+      activeBtn.classList.remove('text-slate-400');
+      renderTopRoutes();
+    }
+
+    function onTopRouteSearchInput() {
+      const inp = document.getElementById('topRouteSearchInput');
+      topRouteSearchQuery = (inp?.value || '').trim().toUpperCase();
+      const clearBtn = document.getElementById('clearTopRouteSearchBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !topRouteSearchQuery);
+      renderTopRoutes();
+    }
+
+    function clearTopRouteSearch() {
+      const inp = document.getElementById('topRouteSearchInput');
+      if (inp) inp.value = '';
+      topRouteSearchQuery = '';
+      const clearBtn = document.getElementById('clearTopRouteSearchBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      renderTopRoutes();
+    }
+
+    function renderTopRoutes() {
+      const limitVal = document.getElementById('topLimitSelect').value;
+      const limit = limitVal === 'ALL' ? Infinity : (Number(limitVal) || 10);
+
+      const map = new Map();
+      filteredRecords.forEach(r => {
+        if (!map.has(r.route)) {
+          map.set(r.route, { route: r.route, flights: 0, cargo: 0, mail: 0, capKg: 0, revenue: 0 });
+        }
+        const item = map.get(r.route);
+        item.flights += r.flights;
+        item.cargo += r.cargo;
+        item.mail += r.mail;
+        item.capKg += r.capacityKg;
+        item.revenue += r.revenue;
+      });
+
+      let list = [...map.values()].map(item => {
+        const totalKg = (item.cargo + item.mail) * 1000;
+        item.lf = item.capKg > 0 ? (totalKg / item.capKg) * 100 : 0;
+        return item;
+      });
+
+      if (topRouteSearchQuery) {
+        list = list.filter(item => item.route.includes(topRouteSearchQuery));
+      }
+
+      list.sort((a, b) => currentTopOrder === 'desc'
+        ? b[currentTopMetric] - a[currentTopMetric]
+        : a[currentTopMetric] - b[currentTopMetric]
+      );
+
+      const topSlice = list.slice(0, limit);
+      const maxVal = topSlice.length ? Math.max(...topSlice.map(i => i[currentTopMetric]), 0.0001) : 1;
+
+      const container = document.getElementById('topRoutesList');
+      if (!topSlice.length) {
+        container.innerHTML = `<div class="text-xs text-slate-500 text-center py-8">Нет данных по выбранным фильтрам</div>`;
+        return;
+      }
+
+      container.innerHTML = topSlice.map((item, idx) => {
+        const val = item[currentTopMetric];
+        const pct = Math.min((val / maxVal) * 100, 100);
+        const slug = getRouteSlug(item.route);
+        const grad = getRouteGradient(item.route);
+        const arrowLabel = formatRouteArrows(item.route);
+
+        let formattedVal = '';
+        let barColor = 'bg-cyan-500';
+        if (currentTopMetric === 'cargo') {
+          formattedVal = `${fmtDec(item.cargo, 2)} т`;
+          barColor = 'bg-cyan-500';
+        } else if (currentTopMetric === 'lf') {
+          formattedVal = `${fmtDec(item.lf, 1)}%`;
+          barColor = item.lf >= 85 ? 'bg-emerald-500' : item.lf >= 60 ? 'bg-amber-500' : 'bg-rose-500';
+        } else if (currentTopMetric === 'revenue') {
+          formattedVal = `$${fmtInt(Math.round(item.revenue))}`;
+          barColor = 'bg-emerald-500';
+        } else if (currentTopMetric === 'mail') {
+          formattedVal = `${fmtDec(item.mail, 2)} т`;
+          barColor = 'bg-indigo-500';
+        }
+
+        return `
+          <div role="button" tabindex="0" data-route-card="${escapeHtml(item.route)}"
+            onclick="openRouteDetails('${escapeJs(item.route)}')"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openRouteDetails('${escapeJs(item.route)}');}"
+            class="group p-2.5 rounded-xl border bg-slate-950/70 border-slate-800/90 hover:border-cyan-500/60 focus:outline-none focus:ring-2 focus:ring-cyan-400 transition cursor-pointer">
+            <div class="flex items-center gap-2.5">
+              <!-- Мини-обложка маршрута (Hero source) -->
+              <div data-hero-cover="${slug}"
+                class="w-16 h-11 rounded-lg bg-gradient-to-br ${grad} border border-white/10 flex flex-col items-center justify-center px-1 shrink-0 shadow-inner">
+                <span class="text-[10px] font-extrabold tracking-tight text-white leading-tight text-center truncate w-full">${escapeHtml(arrowLabel)}</span>
+                <span class="text-[9px] text-cyan-300/80 font-medium">${item.flights} р.</span>
+              </div>
+
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="text-[11px] font-bold text-slate-500">${idx + 1}.</span>
+                    <span class="font-semibold text-slate-100 group-hover:text-cyan-300 transition truncate">${escapeHtml(item.route)}</span>
+                  </div>
+                  <span class="num-tabular font-bold text-white ml-2 shrink-0">${formattedVal}</span>
+                </div>
+                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div class="${barColor} h-full rounded-full" style="width: ${pct}%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================
+    // 8. HERO VIEW TRANSITION (КАРТОЧКА <-> ЭКРАН ДЕТАЛЕЙ)
+    // =========================================================
+    function openRouteDetails(route) {
+      if (isViewTransitionBusy || !route) return;
+      activeDetailRoute = route;
+      savedDashboardScrollY = window.scrollY;
+      const listEl = document.getElementById('topRoutesList');
+      savedTopListScrollTop = listEl ? listEl.scrollTop : 0;
+
+      const slug = getRouteSlug(route);
+      const transitionName = `hero-route-${slug}`;
+      const sourceCover = document.querySelector(`[data-hero-cover="${slug}"]`);
+      const detailCover = document.getElementById('detailHeroCover');
+
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const canTransition = typeof document.startViewTransition === 'function' && !prefersReduced && sourceCover;
+
+      const updateDomToDetail = () => {
+        if (sourceCover) sourceCover.style.viewTransitionName = '';
+        detailCover.style.viewTransitionName = transitionName;
+        renderRouteDetailContent(route);
+        document.getElementById('dashboardView').classList.add('hidden');
+        document.getElementById('routeDetailView').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      };
+
+      if (!canTransition) {
+        updateDomToDetail();
+        document.getElementById('backFromDetailBtn')?.focus();
+        return;
+      }
+
+      isViewTransitionBusy = true;
+      sourceCover.style.viewTransitionName = transitionName;
+
+      triggerGalaxyEdgeLighting();
+      const vt = document.startViewTransition(() => {
+        updateDomToDetail();
+      });
+
+      vt.finished.finally(() => {
+        detailCover.style.viewTransitionName = '';
+        isViewTransitionBusy = false;
+        document.getElementById('backFromDetailBtn')?.focus();
+      });
+    }
+
+    function closeRouteDetails() {
+      if (isViewTransitionBusy || !activeDetailRoute) return;
+      const routeToRestore = activeDetailRoute;
+      const slug = getRouteSlug(routeToRestore);
+      const transitionName = `hero-route-${slug}`;
+      const detailCover = document.getElementById('detailHeroCover');
+
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const canTransition = typeof document.startViewTransition === 'function' && !prefersReduced;
+
+      const updateDomToDashboard = () => {
+        detailCover.style.viewTransitionName = '';
+        document.getElementById('routeDetailView').classList.add('hidden');
+        document.getElementById('dashboardView').classList.remove('hidden');
+        activeDetailRoute = null;
+
+        window.scrollTo({ top: savedDashboardScrollY, behavior: 'instant' });
+        const listEl = document.getElementById('topRoutesList');
+        if (listEl) listEl.scrollTop = savedTopListScrollTop;
+
+        const targetCover = document.querySelector(`[data-hero-cover="${slug}"]`);
+        if (targetCover) targetCover.style.viewTransitionName = transitionName;
+      };
+
+      if (!canTransition) {
+        updateDomToDashboard();
+        const targetCover = document.querySelector(`[data-hero-cover="${slug}"]`);
+        if (targetCover) targetCover.style.viewTransitionName = '';
+        document.querySelector(`[data-route-card="${CSS.escape(routeToRestore)}"]`)?.focus();
+        return;
+      }
+
+      isViewTransitionBusy = true;
+      detailCover.style.viewTransitionName = transitionName;
+
+      const vt = document.startViewTransition(() => {
+        updateDomToDashboard();
+      });
+
+      vt.finished.finally(() => {
+        const targetCover = document.querySelector(`[data-hero-cover="${slug}"]`);
+        if (targetCover) targetCover.style.viewTransitionName = '';
+        isViewTransitionBusy = false;
+        document.querySelector(`[data-route-card="${CSS.escape(routeToRestore)}"]`)?.focus();
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && activeDetailRoute) {
+        closeRouteDetails();
+      }
+    });
+
+    function renderRouteDetailContent(route) {
+      const records = filteredRecords.filter(r => r.route === route);
+      const info = parseRouteEndpoints(route);
+      const grad = getRouteGradient(route);
+
+      const detailCover = document.getElementById('detailHeroCover');
+      detailCover.className = `relative w-full h-44 sm:h-52 p-5 sm:p-7 flex flex-col justify-between overflow-hidden bg-gradient-to-br ${grad} border-b border-slate-800/80`;
+
+      let flights = 0, cargo = 0, mail = 0, capKg = 0, rev = 0;
+      const monthMap = Array.from({ length: 12 }, (_, i) => ({ month: MONTHS_SHORT[i + 1], weightT: 0, rev: 0 }));
+      const acMap = new Map();
+
+      records.forEach(r => {
+        flights += r.flights;
+        cargo += r.cargo;
+        mail += r.mail;
+        capKg += r.capacityKg;
+        rev += r.revenue;
+
+        if (r.monthIdx >= 1 && r.monthIdx <= 12) {
+          monthMap[r.monthIdx - 1].weightT += (r.cargo + r.mail);
+          monthMap[r.monthIdx - 1].rev += r.revenue;
+        }
+
+        if (!acMap.has(r.aircraft)) {
+          acMap.set(r.aircraft, { ac: r.aircraft, flights: 0, weightT: 0, capKg: 0, rev: 0 });
+        }
+        const a = acMap.get(r.aircraft);
+        a.flights += r.flights;
+        a.weightT += (r.cargo + r.mail);
+        a.capKg += r.capacityKg;
+        a.rev += r.revenue;
+      });
+
+      const totalKg = (cargo + mail) * 1000;
+      const lf = capKg > 0 ? (totalKg / capKg) * 100 : 0;
+      const yieldVal = totalKg > 0 ? rev / totalKg : 0;
+
+      document.getElementById('detailRouteTypeBadge').textContent = info.isMulti ? 'Сложный / разворотный маршрут' : 'Прямое направление';
+      document.getElementById('detailFlightsBadge').textContent = `${fmtInt(flights)} рейсов`;
+      document.getElementById('detailRouteTitle').textContent = formatRouteArrows(route);
+      document.getElementById('detailHeroRevenue').textContent = `$${fmtInt(Math.round(rev))}`;
+
+      const yearsTxt = selectedYears.size ? [...selectedYears].sort().join(', ') : 'Все годы';
+      const monthsTxt = selectedMonths.size ? [...selectedMonths].sort((a, b) => a - b).map(m => MONTHS_SHORT[m]).join(', ') : 'Все месяцы';
+      document.getElementById('detailPeriodLabel').textContent = `${yearsTxt} • ${monthsTxt}`;
+
+      document.getElementById('detKpiFlights').textContent = fmtInt(flights);
+      document.getElementById('detKpiCargo').textContent = fmtDec(cargo, 2);
+      document.getElementById('detKpiMail').textContent = fmtDec(mail, 2);
+      document.getElementById('detKpiCap').textContent = fmtInt(capKg);
+      document.getElementById('detKpiLf').textContent = `${fmtDec(lf, 1)}%`;
+      document.getElementById('detKpiYield').textContent = `$${fmtDec(yieldVal, 2)}`;
+
+      if (detailRouteChartInstance) detailRouteChartInstance.destroy();
+      detailRouteChartInstance = new Chart(document.getElementById('detailRouteChart'), {
+        type: 'bar',
+        data: {
+          labels: monthMap.map(m => m.month),
+          datasets: [
+            {
+              label: 'Тоннаж (т)',
+              data: monthMap.map(m => Number(m.weightT.toFixed(2))),
+              backgroundColor: '#06b6d4',
+              borderRadius: 4,
+              yAxisID: 'y'
+            },
+            {
+              label: 'Доход ($)',
+              data: monthMap.map(m => Math.round(m.rev)),
+              type: 'line',
+              borderColor: '#10b981',
+              backgroundColor: '#10b981',
+              tension: 0.3,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y: { position: 'left', ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y1: { position: 'right', ticks: { color: '#34d399', font: { size: 10 } }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      const acListEl = document.getElementById('detailAircraftBreakdown');
+      const acRows = [...acMap.values()].sort((a, b) => b.rev - a.rev);
+      if (!acRows.length) {
+        acListEl.innerHTML = `<div class="text-xs text-slate-500 py-6 text-center">Нет рейсов по выбранному периоду</div>`;
+      } else {
+        acListEl.innerHTML = acRows.map(a => {
+          const acLf = a.capKg > 0 ? ((a.weightT * 1000) / a.capKg) * 100 : 0;
+          return `
+            <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between text-xs">
+              <div>
+                <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold border border-cyan-500/30">${escapeHtml(a.ac)}</span>
+                <span class="text-slate-400 ml-2">${fmtInt(a.flights)} рейсов • ${fmtDec(a.weightT, 2)} т</span>
+              </div>
+              <div class="text-right">
+                <div class="font-bold text-emerald-300">$${fmtInt(Math.round(a.rev))}</div>
+                <div class="text-[11px] text-slate-400">LF: ${fmtDec(acLf, 1)}%</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // =========================================================
+    // 9. ГРАФИКИ И ЭФФЕКТИВНОСТЬ ФЛОТА
+    // =========================================================
+    function renderCharts() {
+      const chartRouteVal = document.getElementById('loadChartRouteSelect')?.value || 'ALL';
+      const loadRecords = chartRouteVal === 'ALL'
+        ? filteredRecords
+        : filteredRecords.filter(r => r.route === chartRouteVal);
+
+      const loadByMonth = Array.from({ length: 12 }, (_, i) => ({
+        label: MONTHS_SHORT[i + 1],
+        weightT: 0,
+        capT: 0
+      }));
+      loadRecords.forEach(r => {
+        if (r.monthIdx >= 1 && r.monthIdx <= 12) {
+          loadByMonth[r.monthIdx - 1].weightT += (r.cargo + r.mail);
+          loadByMonth[r.monthIdx - 1].capT += (r.capacityKg / 1000);
+        }
+      });
+
+      const map = new Map();
+      filteredRecords.forEach(r => {
+        if (!map.has(r.route)) {
+          map.set(r.route, { route: r.route, weightT: 0, capT: 0, revenue: 0 });
+        }
+        const m = map.get(r.route);
+        m.weightT += (r.cargo + r.mail);
+        m.capT += (r.capacityKg / 1000);
+        m.revenue += r.revenue;
+      });
+
+      const byRev = [...map.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 12);
+
+      if (loadChartInstance) loadChartInstance.destroy();
+      loadChartInstance = new Chart(document.getElementById('loadChart'), {
+        type: 'bar',
+        data: {
+          labels: loadByMonth.map(i => i.label),
+          datasets: [
+            {
+              label: 'Факт (Груз + Почта, т)',
+              data: loadByMonth.map(i => Number(i.weightT.toFixed(2))),
+              backgroundColor: '#06b6d4',
+              borderRadius: 4
+            },
+            {
+              label: 'Capacity (т)',
+              data: loadByMonth.map(i => Number(i.capT.toFixed(2))),
+              backgroundColor: 'rgba(245, 158, 11, 0.35)',
+              borderColor: '#f59e0b',
+              borderWidth: 1,
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+
+      if (revenueChartInstance) revenueChartInstance.destroy();
+      revenueChartInstance = new Chart(document.getElementById('revenueChart'), {
+        type: 'bar',
+        data: {
+          labels: byRev.map(i => i.route),
+          datasets: [
+            {
+              label: 'Доход ($)',
+              data: byRev.map(i => Math.round(i.revenue)),
+              backgroundColor: '#10b981',
+              borderRadius: 4,
+              yAxisID: 'y'
+            },
+            {
+              label: 'Yield ($/кг)',
+              data: byRev.map(i => i.weightT > 0 ? Number((i.revenue / (i.weightT * 1000)).toFixed(2)) : 0),
+              type: 'line',
+              borderColor: '#a855f7',
+              backgroundColor: '#a855f7',
+              tension: 0.3,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y: { position: 'left', ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y1: { position: 'right', ticks: { color: '#c084fc', font: { size: 10 } }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      // Сезонность по месяцам (Янв -> Дек)
+      const monthStats = Array.from({ length: 12 }, (_, i) => ({
+        label: MONTHS_SHORT[i + 1],
+        weightT: 0,
+        rev: 0
+      }));
+      filteredRecords.forEach(r => {
+        if (r.monthIdx >= 1 && r.monthIdx <= 12) {
+          monthStats[r.monthIdx - 1].weightT += (r.cargo + r.mail);
+          monthStats[r.monthIdx - 1].rev += r.revenue;
+        }
+      });
+
+      if (seasonalityChartInstance) seasonalityChartInstance.destroy();
+      seasonalityChartInstance = new Chart(document.getElementById('seasonalityChart'), {
+        type: 'bar',
+        data: {
+          labels: monthStats.map(m => m.label),
+          datasets: [
+            {
+              label: 'Груз + Почта (т)',
+              data: monthStats.map(m => Number(m.weightT.toFixed(2))),
+              backgroundColor: 'rgba(6, 182, 212, 0.75)',
+              borderRadius: 4,
+              yAxisID: 'y'
+            },
+            {
+              label: 'Доход ($)',
+              data: monthStats.map(m => Math.round(m.rev)),
+              type: 'line',
+              borderColor: '#10b981',
+              backgroundColor: '#10b981',
+              tension: 0.3,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y: { position: 'left', ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } },
+            y1: { position: 'right', ticks: { color: '#34d399', font: { size: 10 } }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+    }
+
+    function renderFleetStats() {
+      const container = document.getElementById('fleetStatsList');
+      const map = new Map();
+      filteredRecords.forEach(r => {
+        if (!map.has(r.aircraft)) {
+          map.set(r.aircraft, { ac: r.aircraft, flights: 0, weightT: 0, capKg: 0, rev: 0 });
+        }
+        const f = map.get(r.aircraft);
+        f.flights += r.flights;
+        f.weightT += (r.cargo + r.mail);
+        f.capKg += r.capacityKg;
+        f.rev += r.revenue;
+      });
+
+      const list = [...map.values()].sort((a, b) => b.rev - a.rev);
+      if (!list.length) {
+        container.innerHTML = `<div class="text-xs text-slate-500 text-center py-8">Нет данных по воздушным судам</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map(f => {
+        const lf = f.capKg > 0 ? ((f.weightT * 1000) / f.capKg) * 100 : 0;
+        const revPerFlight = f.flights > 0 ? f.rev / f.flights : 0;
+        const lfColor = lf >= 85 ? 'text-emerald-400' : lf >= 60 ? 'text-amber-400' : 'text-rose-400';
+
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/90 flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-bold">${escapeHtml(f.ac)}</span>
+              <div>
+                <div class="text-slate-200 font-semibold">${fmtInt(f.flights)} рейсов • ${fmtDec(f.weightT, 1)} т</div>
+                <div class="text-[11px] text-slate-400">Доход/рейс: <span class="text-slate-200 font-medium">$${fmtInt(Math.round(revPerFlight))}</span></div>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="font-bold text-emerald-300">$${fmtInt(Math.round(f.rev))}</div>
+              <div class="text-[11px] font-semibold ${lfColor}">LF: ${fmtDec(lf, 1)}%</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================
+    // 10. СВОДНАЯ ТАБЛИЦА (TOTAL БЕЗ РАЗБИВКИ ПО ГОДУ/МЕСЯЦУ)
+    // =========================================================
+    function buildAggregatedTable() {
+      const map = new Map();
+      filteredRecords.forEach(r => {
+        const key = `${r.route}|||${r.aircraft}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            route: r.route,
+            aircraft: r.aircraft,
+            flights: 0,
+            cargo: 0,
+            mail: 0,
+            capacityKg: 0,
+            revenue: 0,
+            baseCargo: 0,
+            baseLf: 0,
+            baseRev: 0,
+            hasBase: false
+          });
+        }
+        const item = map.get(key);
+        item.flights += r.flights;
+        item.cargo += r.cargo;
+        item.mail += r.mail;
+        item.capacityKg += r.capacityKg;
+        item.revenue += r.revenue;
+      });
+
+      const baseMap = new Map();
+      baselineRecords.forEach(r => {
+        const key = `${r.route}|||${r.aircraft}`;
+        if (!baseMap.has(key)) {
+          baseMap.set(key, { cargo: 0, mail: 0, capKg: 0, rev: 0 });
+        }
+        const b = baseMap.get(key);
+        b.cargo += r.cargo;
+        b.mail += r.mail;
+        b.capKg += r.capacityKg;
+        b.rev += r.revenue;
+      });
+
+      aggregatedTableRecords = [...map.values()].map(item => {
+        const totalKg = (item.cargo + item.mail) * 1000;
+        item.lf = item.capacityKg > 0 ? (totalKg / item.capacityKg) * 100 : 0;
+        item.yield = totalKg > 0 ? item.revenue / totalKg : 0;
+
+        const b = baseMap.get(item.key);
+        if (b) {
+          item.hasBase = true;
+          item.baseCargo = b.cargo;
+          item.baseRev = b.rev;
+          item.baseLf = b.capKg > 0 ? (((b.cargo + b.mail) * 1000) / b.capKg) * 100 : 0;
+        }
+        return item;
+      });
+    }
+
+    function onTableSearchInput() {
+      const inp = document.getElementById('tableSearchInput');
+      tableSearchQuery = (inp?.value || '').trim().toUpperCase();
+      const clearBtn = document.getElementById('clearTableSearchBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !tableSearchQuery);
+      currentPage = 1;
+      renderTable();
+    }
+
+    function clearTableSearch() {
+      const inp = document.getElementById('tableSearchInput');
+      if (inp) inp.value = '';
+      tableSearchQuery = '';
+      const clearBtn = document.getElementById('clearTableSearchBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      currentPage = 1;
+      renderTable();
+    }
+
+    function sortBy(key) {
+      if (sortState.key === key) {
+        sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        sortState.key = key;
+        sortState.dir = 'desc';
+      }
+      sortRecords();
+      renderTable();
+    }
+
+    function sortRecords() {
+      const { key, dir } = sortState;
+      const mult = dir === 'asc' ? 1 : -1;
+      aggregatedTableRecords.sort((a, b) => {
+        const va = a[key], vb = b[key];
+        if (typeof va === 'string') return va.localeCompare(vb, 'ru') * mult;
+        return ((va || 0) - (vb || 0)) * mult;
+      });
+    }
+
+    function changePageSize() {
+      const val = document.getElementById('pageSizeSelect').value;
+      pageSize = val === 'ALL' ? Infinity : Number(val);
+      currentPage = 1;
+      renderTable();
+    }
+
+    function prevPage() {
+      if (currentPage > 1) { currentPage--; renderTable(); }
+    }
+
+    function nextPage() {
+      const list = getSearchedTableRecords();
+      const totalPages = pageSize === Infinity ? 1 : Math.max(1, Math.ceil(list.length / pageSize));
+      if (currentPage < totalPages) { currentPage++; renderTable(); }
+    }
+
+    function getSearchedTableRecords() {
+      if (!tableSearchQuery) return aggregatedTableRecords;
+      return aggregatedTableRecords.filter(r =>
+        r.route.includes(tableSearchQuery) || r.aircraft.includes(tableSearchQuery)
+      );
+    }
+
+    function formatInlineDelta(curr, prev, hasBase, isPP = false) {
+      const compareMode = document.getElementById('filterCompare').value;
+      if (compareMode === 'NONE' || !hasBase) return '';
+      if (isPP) {
+        const diff = curr - prev;
+        if (Math.abs(diff) < 0.05) return '';
+        const cls = diff > 0 ? 'text-emerald-400' : 'text-rose-400';
+        return `<span class="block text-[10px] ${cls}">${diff > 0 ? '+' : ''}${fmtDec(diff, 1)} п.п.</span>`;
+      }
+      if (prev <= 0) return '';
+      const pct = ((curr - prev) / prev) * 100;
+      if (Math.abs(pct) < 0.05) return '';
+      const cls = pct > 0 ? 'text-emerald-400' : 'text-rose-400';
+      return `<span class="block text-[10px] ${cls}">${pct > 0 ? '+' : ''}${fmtDec(pct, 1)}%</span>`;
+    }
+
+    function renderTable() {
+      const list = getSearchedTableRecords();
+      const total = list.length;
+      const totalPages = pageSize === Infinity ? 1 : Math.max(1, Math.ceil(total / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const start = pageSize === Infinity ? 0 : (currentPage - 1) * pageSize;
+      const end = pageSize === Infinity ? total : Math.min(start + pageSize, total);
+      const slice = list.slice(start, end);
+
+      document.getElementById('tableSummaryBadge').textContent = `Показано ${total ? start + 1 : 0}–${end} из ${fmtInt(total)}`;
+      document.getElementById('pageIndicator').textContent = `${currentPage} / ${totalPages}`;
+      document.getElementById('paginationControls').style.display = pageSize === Infinity ? 'none' : 'flex';
+
+      const tbody = document.getElementById('dataTableBody');
+      if (!slice.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-slate-500">${rawRecords.length ? 'Нет записей по заданным условиям фильтра' : 'Загрузите Excel-файл с данными о перевозках'}</td></tr>`;
+      } else {
+        tbody.innerHTML = slice.map(r => {
+          const lfBadge = r.lf >= 85
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+            : r.lf >= 60
+              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              : 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+
+          return `
+            <tr class="hover:bg-slate-800/50 transition">
+              <td class="py-2.5 px-3.5 font-semibold text-white whitespace-nowrap sticky left-0 bg-slate-950/90 backdrop-blur-md z-10">
+                <button type="button" onclick="openRouteDetails('${escapeJs(r.route)}')" class="hover:text-cyan-300 transition text-left cursor-pointer">${escapeHtml(r.route)}</button>
+              </td>
+              <td class="py-2.5 px-3.5">
+                <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-cyan-300 font-medium">${escapeHtml(r.aircraft)}</span>
+              </td>
+              <td class="py-2.5 px-3.5 text-right">${fmtInt(r.flights)}</td>
+              <td class="py-2.5 px-3.5 text-right text-cyan-300 font-medium">
+                ${fmtDec(r.cargo, 2)}
+                ${formatInlineDelta(r.cargo, r.baseCargo, r.hasBase, false)}
+              </td>
+              <td class="py-2.5 px-3.5 text-right text-indigo-300">${fmtDec(r.mail, 2)}</td>
+              <td class="py-2.5 px-3.5 text-right text-slate-300">${fmtInt(r.capacityKg)}</td>
+              <td class="py-2.5 px-3.5 text-right">
+                <span class="px-2 py-0.5 rounded border text-[11px] font-semibold ${lfBadge}">${fmtDec(r.lf, 1)}%</span>
+                ${formatInlineDelta(r.lf, r.baseLf, r.hasBase, true)}
+              </td>
+              <td class="py-2.5 px-3.5 text-right font-semibold text-emerald-300">
+                $${fmtInt(Math.round(r.revenue))}
+                ${formatInlineDelta(r.revenue, r.baseRev, r.hasBase, false)}
+              </td>
+              <td class="py-2.5 px-3.5 text-right text-slate-300">$${fmtDec(r.yield, 2)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      let sumFlights = 0, sumCargo = 0, sumMail = 0, sumCap = 0, sumRev = 0;
+      list.forEach(r => {
+        sumFlights += r.flights;
+        sumCargo += r.cargo;
+        sumMail += r.mail;
+        sumCap += r.capacityKg;
+        sumRev += r.revenue;
+      });
+      const sumWeightKg = (sumCargo + sumMail) * 1000;
+      const sumLf = sumCap > 0 ? (sumWeightKg / sumCap) * 100 : 0;
+      const sumYield = sumWeightKg > 0 ? sumRev / sumWeightKg : 0;
+
+      document.getElementById('dataTableFoot').innerHTML = `
+        <tr>
+          <td class="py-2.5 px-3.5 text-cyan-400 sticky left-0 bg-slate-950/95 z-10 whitespace-nowrap">ИТОГО (${fmtInt(total)})</td>
+          <td class="py-2.5 px-3.5"></td>
+          <td class="py-2.5 px-3.5 text-right">${fmtInt(sumFlights)}</td>
+          <td class="py-2.5 px-3.5 text-right text-cyan-300">${fmtDec(sumCargo, 2)}</td>
+          <td class="py-2.5 px-3.5 text-right text-indigo-300">${fmtDec(sumMail, 2)}</td>
+          <td class="py-2.5 px-3.5 text-right">${fmtInt(sumCap)}</td>
+          <td class="py-2.5 px-3.5 text-right text-emerald-300">${fmtDec(sumLf, 1)}%</td>
+          <td class="py-2.5 px-3.5 text-right text-emerald-300">$${fmtInt(Math.round(sumRev))}</td>
+          <td class="py-2.5 px-3.5 text-right">$${fmtDec(sumYield, 2)}</td>
+        </tr>
+      `;
+    }
+
+    // =========================================================
+    // 11. ЧТЕНИЕ EXCEL / CSV / ПРИВЯЗКА ФАЙЛА С ДИСКА И АВТОПОИСК
+    // =========================================================
+    function setFileStatusLoaded(fileName, rowsCount) {
+      const badge = document.getElementById('fileBadge');
+      const dot = document.getElementById('fileStatusDot');
+      const txt = document.getElementById('fileBadgeText');
+      const clearBtn = document.getElementById('clearSavedFileBtn');
+      if (badge) {
+        badge.classList.remove('text-slate-400', 'border-slate-800');
+        badge.classList.add('text-cyan-300', 'border-cyan-500/40', 'bg-cyan-950/40');
+      }
+      if (dot) {
+        dot.classList.remove('bg-slate-500');
+        dot.classList.add('bg-emerald-400');
+      }
+      if (txt) {
+        txt.textContent = `${fileName} (${fmtInt(rowsCount)} стр.)`;
+      }
+      if (clearBtn) clearBtn.classList.remove('hidden');
+    }
+
+    function setFileStatusEmpty() {
+      const badge = document.getElementById('fileBadge');
+      const dot = document.getElementById('fileStatusDot');
+      const txt = document.getElementById('fileBadgeText');
+      const clearBtn = document.getElementById('clearSavedFileBtn');
+      if (badge) {
+        badge.classList.add('text-slate-400', 'border-slate-800');
+        badge.classList.remove('text-cyan-300', 'border-cyan-500/40', 'bg-cyan-950/40');
+      }
+      if (dot) {
+        dot.classList.add('bg-slate-500');
+        dot.classList.remove('bg-emerald-400');
+      }
+      if (txt) txt.textContent = 'Файл не загружен';
+      if (clearBtn) clearBtn.classList.add('hidden');
+    }
+
+    // =========================================================
+    // СОХРАНЕНИЕ EXCEL-ДАННЫХ МЕЖДУ ОБНОВЛЕНИЯМИ СТРАНИЦЫ (IndexedDB)
+    // =========================================================
+    const EXCEL_DB_NAME = 'AirCargoAnalyticsDB';
+    const EXCEL_STORE_NAME = 'datasets';
+    const EXCEL_LS_KEY = 'aircargo_saved_excel_v1';
+
+    function openExcelDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+        const req = indexedDB.open(EXCEL_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(EXCEL_STORE_NAME)) {
+            db.createObjectStore(EXCEL_STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveExcelToStorage(fileName, records) {
+      const payload = { fileName, records, savedAt: Date.now() };
+      try {
+        const db = await openExcelDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(EXCEL_STORE_NAME, 'readwrite');
+          tx.objectStore(EXCEL_STORE_NAME).put(payload, 'latest');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch (e) {
+        try {
+          localStorage.setItem(EXCEL_LS_KEY, JSON.stringify(payload));
+        } catch (lsErr) {}
+      }
+    }
+
+    async function loadExcelFromStorage() {
+      try {
+        const db = await openExcelDB();
+        const data = await new Promise((resolve, reject) => {
+          const tx = db.transaction(EXCEL_STORE_NAME, 'readonly');
+          const req = tx.objectStore(EXCEL_STORE_NAME).get('latest');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+        db.close();
+        if (data && Array.isArray(data.records) && data.records.length) return data;
+      } catch (e) {}
+
+      try {
+        const raw = localStorage.getItem(EXCEL_LS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.records) && parsed.records.length) return parsed;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    async function restoreSavedExcelFromStorage() {
+      const saved = await loadExcelFromStorage();
+      if (!saved) return false;
+      rawRecords = saved.records;
+      setFileStatusLoaded(saved.fileName || 'Сохранённый файл', rawRecords.length);
+      recalculateAll();
+      return true;
+    }
+
+    async function clearSavedExcelFromStorage() {
+      try {
+        const db = await openExcelDB();
+        await new Promise((resolve) => {
+          const tx = db.transaction(EXCEL_STORE_NAME, 'readwrite');
+          tx.objectStore(EXCEL_STORE_NAME).delete('latest');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+        db.close();
+      } catch (e) {}
+      try { localStorage.removeItem(EXCEL_LS_KEY); } catch (e) {}
+      rawRecords = [];
+      setFileStatusEmpty();
+      recalculateAll();
+      showAlert('Сохранённый Excel-файл очищен.', 'success');
+    }
+
+    function toggleMobileFilters() {
+      const grid = document.getElementById('filtersGridContainer');
+      const chev = document.getElementById('mobileFilterChevron');
+      if (!grid) return;
+      const isHidden = grid.classList.contains('hidden');
+      if (isHidden) {
+        grid.classList.remove('hidden');
+        grid.classList.add('grid');
+        if (chev) chev.style.transform = 'rotate(180deg)';
+      } else {
+        grid.classList.add('hidden');
+        grid.classList.remove('grid');
+        if (chev) chev.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    function updateMobileFilterBadge() {
+      const badge = document.getElementById('mobileFilterCountBadge');
+      if (!badge) return;
+      let count = 0;
+      if (globalSearchQuery) count++;
+      if (selectedYears.size > 0) count++;
+      if (selectedMonths.size > 0) count++;
+      if (selectedAircrafts.size > 0) count++;
+      if (document.getElementById('filterRouteType')?.value !== 'ALL') count++;
+      if (document.getElementById('filterCompare')?.value !== 'NONE') count++;
+      if (count > 0) {
+        badge.textContent = count;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    async function parseArrayBufferToDashboard(buffer, fileName, silent = false) {
+      if (typeof XLSX === 'undefined') {
+        throw new Error('Библиотека SheetJS не загрузилась. Проверьте подключение к интернету.');
+      }
+
+      let workbook;
+      try {
+        workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+      } catch (err) {
+        const textUtf8 = new TextDecoder('utf-8').decode(buffer);
+        const hasReplacement = textUtf8.includes('\uFFFD');
+        const text = hasReplacement ? new TextDecoder('windows-1251').decode(buffer) : textUtf8;
+        workbook = XLSX.read(text, { type: 'string' });
+      }
+
+      const parsed = extractBestSheetRows(workbook);
+      if (!parsed.records.length) {
+        throw new Error(`Не найдены строки с данными на листе «${parsed.sheetName}». Проверьте заголовки столбцов.`);
+      }
+
+      rawRecords = parsed.records;
+      setFileStatusLoaded(fileName, rawRecords.length);
+      saveExcelToStorage(fileName, rawRecords);
+      recalculateAll();
+      if (!silent) {
+        triggerGalaxyEdgeLighting();
+        showAlert(`Загружен файл «${fileName}» (лист: ${parsed.sheetName}): обработано ${fmtInt(rawRecords.length)} строк.`, 'success');
+      }
+    }
+
+    async function handleFileUpload(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      event.target.value = '';
+
+      hideAlert();
+      try {
+        const buffer = await file.arrayBuffer();
+        await parseArrayBufferToDashboard(buffer, file.name, false);
+      } catch (err) {
+        console.error(err);
+        showAlert(`Ошибка при чтении файла: ${err.message || err}`, 'error');
+      }
+    }
+
+    async function linkLocalFile() {
+      if (!window.showOpenFilePicker) {
+        document.getElementById('excelInput')?.click();
+        return;
+      }
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          types: [{
+            description: 'Файлы Excel / CSV',
+            accept: {
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+              'application/vnd.ms-excel': ['.xls'],
+              'text/csv': ['.csv']
+            }
+          }],
+          multiple: false
+        });
+        linkedFileHandle = handle;
+        const file = await handle.getFile();
+        document.getElementById('linkLocalBtnLabel').textContent = file.name;
+        document.getElementById('refreshLinkedBtn').classList.remove('hidden');
+        const buffer = await file.arrayBuffer();
+        await parseArrayBufferToDashboard(buffer, file.name, false);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          showAlert(`Не удалось привязать файл: ${err.message || err}`, 'error');
+        }
+      }
+    }
+
+    async function refreshLinkedFile() {
+      if (!linkedFileHandle) return;
+      try {
+        const file = await linkedFileHandle.getFile();
+        const buffer = await file.arrayBuffer();
+        await parseArrayBufferToDashboard(buffer, file.name, false);
+      } catch (err) {
+        showAlert(`Ошибка обновления файла: ${err.message || err}`, 'error');
+      }
+    }
+
+    async function tryAutoLoadNearbyExcel() {
+      if (window.location.protocol === 'file:') return;
+      const candidates = ['data.xlsx', 'data.xls', 'cargo.xlsx', 'Shablon_Gruzoperevozki.xlsx'];
+      for (const name of candidates) {
+        try {
+          const resp = await fetch(`${name}?t=${Date.now()}`, { cache: 'no-store' });
+          if (!resp.ok) continue;
+          const buffer = await resp.arrayBuffer();
+          await parseArrayBufferToDashboard(buffer, name, true);
+          showAlert(`Автоматически загружен файл «${name}» из папки проекта (${fmtInt(rawRecords.length)} строк).`, 'success');
+          return;
+        } catch (e) {}
+      }
+    }
+
+    function safelyRecalculateSheetRef(sheet) {
+      let maxR = 0, maxC = 0, found = false;
+      for (const key of Object.keys(sheet)) {
+        if (key[0] === '!') continue;
+        const cell = sheet[key];
+        if (!cell || cell.v === undefined || cell.v === null || String(cell.v).trim() === '') continue;
+        const pos = XLSX.utils.decode_cell(key);
+        if (pos.c <= 100) {
+          if (pos.r > maxR) maxR = pos.r;
+          if (pos.c > maxC) maxC = pos.c;
+          found = true;
+        }
+      }
+      if (found) {
+        sheet['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: maxR, c: maxC } });
+      }
+    }
+
+    function extractBestSheetRows(workbook) {
+      let bestResult = { sheetName: workbook.SheetNames[0] || '', records: [] };
+
+      for (const sheetName of workbook.SheetNames) {
+        const sheet = workbook.Sheets[sheetName];
+        if (!sheet) continue;
+        safelyRecalculateSheetRef(sheet);
+
+        const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true });
+        if (!matrix.length) continue;
+
+        let headerRowIdx = -1;
+        let colMap = null;
+
+        for (let r = 0; r < Math.min(30, matrix.length); r++) {
+          const row = matrix[r];
+          if (!Array.isArray(row)) continue;
+          const mapped = mapHeaderRow(row);
+          if (mapped.route !== -1 && (mapped.cargo !== -1 || mapped.flights !== -1 || mapped.revenue !== -1)) {
+            headerRowIdx = r;
+            colMap = mapped;
+            break;
+          }
+        }
+
+        if (headerRowIdx === -1) continue;
+
+        const records = [];
+        for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+          const row = matrix[r];
+          if (!Array.isArray(row)) continue;
+
+          const routeRaw = String(row[colMap.route] ?? '').trim();
+          if (!routeRaw) continue;
+          const lowerRoute = routeRaw.toLowerCase();
+          if (lowerRoute === 'итого' || lowerRoute === 'всего' || lowerRoute === 'total') continue;
+
+          const aircraftRaw = colMap.aircraft !== -1 ? row[colMap.aircraft] : '';
+          const flights = colMap.flights !== -1 ? parseNum(row[colMap.flights]) : 0;
+          const cargo = colMap.cargo !== -1 ? parseNum(row[colMap.cargo]) : 0;
+          const mail = colMap.mail !== -1 ? parseNum(row[colMap.mail]) : 0;
+          const revenue = colMap.revenue !== -1 ? parseNum(row[colMap.revenue]) : 0;
+          const year = colMap.year !== -1 ? parseInt(parseNum(row[colMap.year]), 10) || '' : '';
+          const monthRaw = colMap.month !== -1 ? row[colMap.month] : '';
+          const monthIdx = parseMonth(monthRaw);
+
+          records.push({
+            route: routeRaw.toUpperCase(),
+            aircraft: aircraftRaw,
+            flights,
+            cargo,
+            mail,
+            revenue,
+            year,
+            monthIdx,
+            monthRaw
+          });
+        }
+
+        if (records.length > bestResult.records.length) {
+          bestResult = { sheetName, records };
+        }
+      }
+
+      return bestResult;
+    }
+
+    function mapHeaderRow(row) {
+      const map = { route: -1, aircraft: -1, flights: -1, cargo: -1, mail: -1, revenue: -1, year: -1, month: -1 };
+      row.forEach((cell, idx) => {
+        const h = String(cell ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+        if (!h) return;
+        if (map.route === -1 && (h.includes('направлен') || h.includes('маршрут') || h.includes('route'))) map.route = idx;
+        else if (map.aircraft === -1 && (h.includes('борт') || h.includes('тип вс') || h.includes('вс') || h.includes('aircraft'))) map.aircraft = idx;
+        else if (map.flights === -1 && (h.includes('рейс') || h.includes('кол-во') || h.includes('flights'))) map.flights = idx;
+        else if (map.cargo === -1 && (h.includes('груз') || h.includes('cargo'))) map.cargo = idx;
+        else if (map.mail === -1 && (h.includes('почт') || h.includes('mail'))) map.mail = idx;
+        else if (map.revenue === -1 && (h.includes('доход') || h.includes('выруч') || h.includes('revenue') || h.includes('$'))) map.revenue = idx;
+        else if (map.year === -1 && (h === 'год' || h.includes('year'))) map.year = idx;
+        else if (map.month === -1 && (h.includes('месяц') || h.includes('month'))) map.month = idx;
+      });
+      return map;
+    }
+
+    function parseNum(val) {
+      if (typeof val === 'number') return isFinite(val) ? val : 0;
+      if (!val) return 0;
+      const cleaned = String(val)
+        .replace(/[\s\u00A0$€₽]/g, '')
+        .replace(',', '.');
+      const num = parseFloat(cleaned);
+      return isFinite(num) ? num : 0;
+    }
+
+    function parseMonth(val) {
+      if (val instanceof Date && !isNaN(val)) return val.getMonth() + 1;
+      const s = String(val ?? '').toLowerCase().trim();
+      if (!s) return 0;
+      const num = parseInt(s, 10);
+      if (num >= 1 && num <= 12) return num;
+      const names = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+      const en = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+      for (let i = 0; i < 12; i++) {
+        if (s.startsWith(names[i]) || s.startsWith(en[i])) return i + 1;
+      }
+      return 0;
+    }
+
+    const dropBtn = document.getElementById('dropZoneBtn');
+    if (dropBtn) {
+      ['dragenter', 'dragover'].forEach(evt => {
+        dropBtn.addEventListener(evt, e => {
+          e.preventDefault();
+          dropBtn.classList.add('ring-2', 'ring-cyan-300');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        dropBtn.addEventListener(evt, e => {
+          e.preventDefault();
+          dropBtn.classList.remove('ring-2', 'ring-cyan-300');
+        });
+      });
+      dropBtn.addEventListener('drop', e => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handleFileUpload({ target: { files: [file], value: '' } });
+      });
+    }
+
+    // =========================================================
+    // 12. МОДАЛЬНОЕ ОКНО CAPACITY ВС
+    // =========================================================
+    function toggleCapacityModal() {
+      const modal = document.getElementById('capacityModal');
+      modal.classList.toggle('hidden');
+      if (!modal.classList.contains('hidden')) {
+        renderCapacityInputs();
+      }
+    }
+
+    function renderCapacityInputs() {
+      const container = document.getElementById('capacityInputsList');
+      container.innerHTML = FIXED_AIRCRAFT_ORDER.map(ac => `
+        <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-bold text-xs">${ac}</span>
+            <span class="text-xs text-slate-400">Стандарт: ${fmtInt(DEFAULT_CAPACITIES[ac])} кг</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input type="number" min="0" step="100" id="cap-input-${ac}" value="${aircraftCapacities[ac]}"
+              class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-right text-xs font-bold text-white focus:outline-none focus:border-cyan-500" />
+            <span class="text-xs text-slate-400">кг</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function saveCapacitySettings() {
+      FIXED_AIRCRAFT_ORDER.forEach(ac => {
+        const inp = document.getElementById(`cap-input-${ac}`);
+        if (inp) {
+          const val = parseFloat(inp.value);
+          if (!isNaN(val) && val >= 0) aircraftCapacities[ac] = val;
+        }
+      });
+      localStorage.setItem('aircargo_fixed_capacities_v1', JSON.stringify(aircraftCapacities));
+      toggleCapacityModal();
+      recalculateAll();
+      showAlert('Параметры Capacity ВС сохранены, показатели пересчитаны.', 'success');
+    }
+
+    function resetCapacityDefaults() {
+      aircraftCapacities = { ...DEFAULT_CAPACITIES };
+      localStorage.setItem('aircargo_fixed_capacities_v1', JSON.stringify(aircraftCapacities));
+      renderCapacityInputs();
+      recalculateAll();
+    }
+
+    // =========================================================
+    // 13. СКАЧИВАНИЕ ШАБЛОНА И МНОГОЛИСТОВОЙ ЭКСПОРТ В EXCEL
+    // =========================================================
+    function downloadTemplate() {
+      const headers = ['Направление', 'Тип борта', 'Кол-во рейсов (шт)', 'Груз (т)', 'Почта (Т)', 'Доход ($)', 'Год', 'Месяц'];
+      const sampleRows = [
+        ['TAS - DYU - TAS', 'B767', 6, 36.5, 1.2, 68000, 2026, 'Ноябрь'],
+        ['TAS - ICN', 'B787', 8, 62.0, 3.5, 185000, 2026, 'Ноябрь'],
+        ['TAS - LED', 'A321', 12, 15.4, 1.8, 41000, 2026, 'Ноябрь'],
+        ['TAS - FRA', 'A330', 5, 38.0, 2.1, 132000, 2026, 'Ноябрь'],
+        ['TAS - ALA - TAS', 'A320', 10, 4.2, 0.5, 14500, 2026, 'Ноябрь']
+      ];
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
+      ws['!cols'] = [{ wch: 20 }, { wch: 12 }, { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 12 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Шаблон');
+      XLSX.writeFile(wb, 'Shablon_Gruzoperevozki.xlsx');
+    }
+
+    function exportReport() {
+      if (!filteredRecords.length) {
+        showAlert('Нет данных для экспорта. Сначала загрузите файл или ослабьте фильтры.', 'error');
+        return;
+      }
+
+      // Лист 1: По направлениям (без года, месяца и типа борта)
+      const routeMap = new Map();
+      let totFlights = 0, totCargo = 0, totMail = 0, totCap = 0, totRev = 0;
+
+      filteredRecords.forEach(r => {
+        if (!routeMap.has(r.route)) {
+          routeMap.set(r.route, { route: r.route, flights: 0, cargo: 0, mail: 0, capKg: 0, rev: 0 });
+        }
+        const item = routeMap.get(r.route);
+        item.flights += r.flights;
+        item.cargo += r.cargo;
+        item.mail += r.mail;
+        item.capKg += r.capacityKg;
+        item.rev += r.revenue;
+
+        totFlights += r.flights;
+        totCargo += r.cargo;
+        totMail += r.mail;
+        totCap += r.capacityKg;
+        totRev += r.revenue;
+      });
+
+      const routeRows = [...routeMap.values()]
+        .sort((a, b) => b.rev - a.rev)
+        .map(r => {
+          const weightKg = (r.cargo + r.mail) * 1000;
+          const lf = r.capKg > 0 ? (weightKg / r.capKg) * 100 : 0;
+          const yieldVal = weightKg > 0 ? r.rev / weightKg : 0;
+          return {
+            'Направление': r.route,
+            'Кол-во рейсов (шт)': r.flights,
+            'Груз (т)': Number(r.cargo.toFixed(3)),
+            'Почта (Т)': Number(r.mail.toFixed(3)),
+            'Capacity (кг)': r.capKg,
+            'Load Factor (%)': Number(lf.toFixed(2)),
+            'Доход ($)': Number(r.rev.toFixed(2)),
+            'Yield ($/кг)': Number(yieldVal.toFixed(2))
+          };
+        });
+
+      const totWeightKg = (totCargo + totMail) * 1000;
+      routeRows.push({
+        'Направление': 'ИТОГО',
+        'Кол-во рейсов (шт)': totFlights,
+        'Груз (т)': Number(totCargo.toFixed(3)),
+        'Почта (Т)': Number(totMail.toFixed(3)),
+        'Capacity (кг)': totCap,
+        'Load Factor (%)': Number((totCap > 0 ? (totWeightKg / totCap) * 100 : 0).toFixed(2)),
+        'Доход ($)': Number(totRev.toFixed(2)),
+        'Yield ($/кг)': Number((totWeightKg > 0 ? totRev / totWeightKg : 0).toFixed(2))
+      });
+
+      // Лист 2: По типам ВС
+      const acMap = new Map();
+      filteredRecords.forEach(r => {
+        if (!acMap.has(r.aircraft)) {
+          acMap.set(r.aircraft, { ac: r.aircraft, flights: 0, cargo: 0, mail: 0, capKg: 0, rev: 0 });
+        }
+        const a = acMap.get(r.aircraft);
+        a.flights += r.flights;
+        a.cargo += r.cargo;
+        a.mail += r.mail;
+        a.capKg += r.capacityKg;
+        a.rev += r.revenue;
+      });
+
+      const acRows = [...acMap.values()]
+        .sort((a, b) => b.rev - a.rev)
+        .map(a => {
+          const weightKg = (a.cargo + a.mail) * 1000;
+          const lf = a.capKg > 0 ? (weightKg / a.capKg) * 100 : 0;
+          const revPerFlight = a.flights > 0 ? a.rev / a.flights : 0;
+          return {
+            'Тип ВС': a.ac,
+            'Рейсов (шт)': a.flights,
+            'Груз (т)': Number(a.cargo.toFixed(3)),
+            'Почта (Т)': Number(a.mail.toFixed(3)),
+            'Capacity (кг)': a.capKg,
+            'Load Factor (%)': Number(lf.toFixed(2)),
+            'Доход ($)': Number(a.rev.toFixed(2)),
+            'Доход на рейс ($/рейс)': Number(revPerFlight.toFixed(2))
+          };
+        });
+
+      // Лист 3: По месяцам
+      const monthRows = Array.from({ length: 12 }, (_, idx) => {
+        const mIdx = idx + 1;
+        const mRecs = filteredRecords.filter(r => r.monthIdx === mIdx);
+        let f = 0, c = 0, m = 0, cap = 0, rev = 0;
+        mRecs.forEach(r => { f += r.flights; c += r.cargo; m += r.mail; cap += r.capacityKg; rev += r.revenue; });
+        const wKg = (c + m) * 1000;
+        return {
+          'Месяц': MONTHS_RU[mIdx],
+          'Рейсов (шт)': f,
+          'Груз (т)': Number(c.toFixed(3)),
+          'Почта (Т)': Number(m.toFixed(3)),
+          'Capacity (кг)': cap,
+          'Load Factor (%)': Number((cap > 0 ? (wKg / cap) * 100 : 0).toFixed(2)),
+          'Доход ($)': Number(rev.toFixed(2))
+        };
+      }).filter(row => row['Рейсов (шт)'] > 0 || row['Груз (т)'] > 0 || row['Доход ($)'] > 0);
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(routeRows), 'По направлениям');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(acRows), 'По типам ВС');
+      if (monthRows.length) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(monthRows), 'По месяцам');
+      }
+      XLSX.writeFile(wb, 'Otchet_AirCargo_Analytics.xlsx');
+    }
+
+    // =========================================================
+    // 14. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ И ИНИЦИАЛИЗАЦИЯ
+    // =========================================================
+    function showAlert(msg, type = 'info') {
+      const box = document.getElementById('alertBox');
+      const styles = type === 'error'
+        ? 'bg-rose-950/90 border-rose-500/50 text-rose-200'
+        : 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200';
+      box.className = 'max-w-[1600px] mx-auto px-3 sm:px-5 mt-3';
+      box.innerHTML = `
+        <div class="flex items-center justify-between px-4 py-2.5 rounded-xl border text-xs font-medium ${styles}">
+          <span>${escapeHtml(msg)}</span>
+          <button type="button" onclick="hideAlert()" class="ml-4 opacity-75 hover:opacity-100 cursor-pointer">✕</button>
+        </div>
+      `;
+    }
+
+    function hideAlert() {
+      document.getElementById('alertBox').className = 'hidden';
+    }
+
+    function fmtInt(n) {
+      return Math.round(Number(n) || 0).toLocaleString('ru-RU');
+    }
+
+    function fmtDec(n, d = 2) {
+      return (Number(n) || 0).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeJs(str) {
+      return String(str ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    }
+
+    // =========================================================
+    // 15. ЗАГРУЗОЧНЫЙ ЭКРАН ОПЕРАЦИОННОЙ СИСТЕМЫ
+    // =========================================================
+    let osBootReady = false;
+    let osEntered = false;
+
+    function enterAirCargoOS() {
+      if (osEntered) return;
+      osEntered = true;
+      const screen = document.getElementById('osBootScreen');
+      const workspace = document.getElementById('appWorkspaceWrap');
+
+      if (workspace) {
+        workspace.classList.remove('workspace-locked');
+        workspace.classList.add('workspace-unlocked');
+      }
+      triggerGalaxyEdgeLighting();
+      if (screen) {
+        screen.classList.add('boot-done');
+        setTimeout(() => screen.remove(), 720);
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (osBootReady && !osEntered && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        enterAirCargoOS();
+      }
+    });
+
+    function runOsBootSequence() {
+      const screen = document.getElementById('osBootScreen');
+      const workspace = document.getElementById('appWorkspaceWrap');
+      if (!screen) return;
+
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReduced) {
+        screen.remove();
+        if (workspace) {
+          workspace.classList.remove('workspace-locked');
+          workspace.classList.add('workspace-unlocked');
+        }
+        return;
+      }
+
+      const bar = document.getElementById('osBootProgressBar');
+      const statusTxt = document.getElementById('osBootStatusText');
+      const pctTxt = document.getElementById('osBootPercent');
+      const enterBtn = document.getElementById('osEnterBtn');
+      const log1 = document.getElementById('bootLog1');
+      const log2 = document.getElementById('bootLog2');
+      const log3 = document.getElementById('bootLog3');
+
+      const setLogOk = (el) => {
+        if (!el) return;
+        const badge = el.querySelector('span:last-child');
+        if (badge) {
+          badge.textContent = 'OK';
+          badge.className = 'text-emerald-400 font-bold';
+        }
+      };
+
+      const steps = [
+        { t: 140, pct: 32, text: 'Калибровка норм Capacity ВС...', action: () => setLogOk(log1) },
+        { t: 420, pct: 68, text: 'Подключение движка Excel и фильтров...', action: () => setLogOk(log2) },
+        { t: 720, pct: 94, text: 'Инициализация графиков и Hero UI...', action: () => setLogOk(log3) },
+        { t: 980, pct: 100, text: 'AirCargo OS готова к запуску', action: () => {
+          osBootReady = true;
+          if (enterBtn) {
+            enterBtn.classList.remove('hidden');
+            enterBtn.classList.add('btn-ready');
+            enterBtn.focus();
+          }
+        }}
+      ];
+
+      steps.forEach(step => {
+        setTimeout(() => {
+          if (bar) bar.style.transform = `scaleX(${step.pct / 100})`;
+          if (statusTxt) statusTxt.textContent = step.text;
+          if (pctTxt) pctTxt.textContent = `${step.pct}%`;
+          if (step.action) step.action();
+        }, step.t);
+      });
+    }
+
+
+    // =========================================================
+    // 16. АНИМИРОВАННЫЙ ФОН: СЕТЬ ГРУЗОВЫХ АВИАМАРШРУТОВ (60 FPS)
+    // =========================================================
+    function initAnimatedFlightBackground() {
+      const canvas = document.getElementById('bgFlightCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let nodes = [];
+      let flights = [];
+      let rafId = null;
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        createScene();
+      }
+
+      function createScene() {
+        const nodeCount = Math.max(18, Math.min(34, Math.floor((width * height) / 48000)));
+        nodes = Array.from({ length: nodeCount }, () => ({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: (Math.random() - 0.5) * 0.22,
+          vy: (Math.random() - 0.5) * 0.22,
+          r: 1.4 + Math.random() * 1.8,
+          phase: Math.random() * Math.PI * 2,
+          color: Math.random() > 0.35 ? '34, 211, 238' : (Math.random() > 0.5 ? '99, 102, 241' : '16, 185, 129')
+        }));
+
+        const flightCount = Math.max(5, Math.min(10, Math.floor(width / 190)));
+        flights = Array.from({ length: flightCount }, () => spawnFlight());
+      }
+
+      function spawnFlight() {
+        const fromIdx = Math.floor(Math.random() * nodes.length);
+        let toIdx = Math.floor(Math.random() * nodes.length);
+        if (toIdx === fromIdx && nodes.length > 1) {
+          toIdx = (fromIdx + 1) % nodes.length;
+        }
+        return {
+          fromIdx,
+          toIdx,
+          t: Math.random(),
+          speed: 0.0014 + Math.random() * 0.0018,
+          curveOffset: (Math.random() - 0.5) * 140,
+          color: Math.random() > 0.3 ? '34, 211, 238' : '52, 211, 153'
+        };
+      }
+
+      function getBezierPoint(p0, p1, p2, t) {
+        const inv = 1 - t;
+        return {
+          x: inv * inv * p0.x + 2 * inv * t * p1.x + t * t * p2.x,
+          y: inv * inv * p0.y + 2 * inv * t * p1.y + t * t * p2.y
+        };
+      }
+
+      function drawFrame(time) {
+        ctx.clearRect(0, 0, width, height);
+
+        // Обновление и отрисовка узлов
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (!prefersReduced) {
+            n.x += n.vx;
+            n.y += n.vy;
+            if (n.x < -20) n.x = width + 20;
+            if (n.x > width + 20) n.x = -20;
+            if (n.y < -20) n.y = height + 20;
+            if (n.y > height + 20) n.y = -20;
+          }
+
+          const pulse = 0.45 + 0.35 * Math.sin(time * 0.002 + n.phase);
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${n.color}, ${pulse})`;
+          ctx.fill();
+        }
+
+        // Соединительные линии маршрутной сети
+        const maxDist = 230;
+        ctx.lineWidth = 0.8;
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const dx = nodes[i].x - nodes[j].x;
+            const dy = nodes[i].y - nodes[j].y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < maxDist) {
+              const alpha = (1 - dist / maxDist) * 0.14;
+              ctx.beginPath();
+              ctx.moveTo(nodes[i].x, nodes[i].y);
+              ctx.lineTo(nodes[j].x, nodes[j].y);
+              ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+              ctx.stroke();
+            }
+          }
+        }
+
+        // Летящие грузовые рейсы по дугам
+        if (!prefersReduced && nodes.length > 1) {
+          for (let i = 0; i < flights.length; i++) {
+            const f = flights[i];
+            f.t += f.speed;
+            if (f.t >= 1) {
+              flights[i] = spawnFlight();
+              flights[i].t = 0;
+              continue;
+            }
+
+            const p0 = nodes[f.fromIdx];
+            const p2 = nodes[f.toIdx];
+            const mx = (p0.x + p2.x) * 0.5;
+            const my = (p0.y + p2.y) * 0.5;
+            const dx = p2.x - p0.x;
+            const dy = p2.y - p0.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const p1 = {
+              x: mx - (dy / len) * f.curveOffset,
+              y: my + (dx / len) * f.curveOffset
+            };
+
+            // Пунктирная дуга маршрута
+            ctx.save();
+            ctx.setLineDash([4, 6]);
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+            ctx.strokeStyle = `rgba(${f.color}, 0.13)`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.restore();
+
+            // След и светящаяся точка самолёта
+            const curr = getBezierPoint(p0, p1, p2, f.t);
+            const tail = getBezierPoint(p0, p1, p2, Math.max(0, f.t - 0.08));
+            const grad = ctx.createLinearGradient(tail.x, tail.y, curr.x, curr.y);
+            grad.addColorStop(0, `rgba(${f.color}, 0)`);
+            grad.addColorStop(1, `rgba(${f.color}, 0.75)`);
+
+            ctx.beginPath();
+            ctx.moveTo(tail.x, tail.y);
+            ctx.lineTo(curr.x, curr.y);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(curr.x, curr.y, 2.4, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${f.color}, 0.95)`;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(curr.x, curr.y, 6, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${f.color}, 0.2)`;
+            ctx.fill();
+          }
+        }
+      }
+
+      function loop(time) {
+        if (!document.hidden) {
+          drawFrame(time);
+        }
+        if (!prefersReduced) {
+          rafId = requestAnimationFrame(loop);
+        }
+      }
+
+      window.addEventListener('resize', resize);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !prefersReduced && !rafId) {
+          rafId = requestAnimationFrame(loop);
+        }
+      });
+
+      resize();
+      if (prefersReduced) {
+        drawFrame(0);
+      } else {
+        rafId = requestAnimationFrame(loop);
+      }
+    }
+
+
+    // Живой блик Liquid Glass по движению курсора
+    document.addEventListener('pointermove', (e) => {
+      const card = e.target.closest('.glass-card');
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    }, { passive: true });
+
+
+    // =========================================================
+    // 17. SAMSUNG ONE UI / GALAXY EDGE LIGHTING & TOUCH RIPPLE
+    // =========================================================
+    function triggerGalaxyEdgeLighting() {
+      const edge = document.getElementById('galaxyEdgeLight');
+      if (!edge) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      edge.classList.remove('edge-active');
+      void edge.offsetWidth; // перезапуск анимации
+      edge.classList.add('edge-active');
+    }
+
+    // One UI 120Hz Touch Ripple на карточках и кнопках
+    document.addEventListener('pointerdown', (e) => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const target = e.target.closest('.glass-card, [data-route-card]');
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const ripple = document.createElement('span');
+      ripple.className = 'one-ui-ripple';
+      ripple.style.left = `${e.clientX - rect.left}px`;
+      ripple.style.top = `${e.clientY - rect.top}px`;
+      target.appendChild(ripple);
+      ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
+      setTimeout(() => { if (ripple.parentNode) ripple.remove(); }, 600);
+    }, { passive: true });
+
+    // Инициализация при запуске
+    initAnimatedFlightBackground();
+    runOsBootSequence();
+    recalculateAll();
+    (async () => {
+      const restored = await restoreSavedExcelFromStorage();
+      if (!restored) {
+        await tryAutoLoadNearbyExcel();
+      }
+    })();
+  </script>
+</body>
+</html>
